@@ -11,7 +11,7 @@
 # ═══════════════════════════════════════════════════════════════════════════
 
 # Suspicious execution paths (common malware staging areas)
-readonly SUSPICIOUS_PATHS=(
+SUSPICIOUS_PATHS=(
     "/tmp"
     "/dev/shm"
     "/var/tmp"
@@ -21,7 +21,7 @@ readonly SUSPICIOUS_PATHS=(
 )
 
 # Services that should NEVER be running (hardened services)
-readonly HARDENED_SERVICES=(
+HARDENED_SERVICES=(
     "bluetooth"
     "ModemManager"
     "avahi-daemon"
@@ -33,7 +33,7 @@ readonly HARDENED_SERVICES=(
 )
 
 # Kernel modules that should NEVER load
-readonly BLACKLISTED_MODULES=(
+BLACKLISTED_MODULES=(
     "bluetooth"
     "btusb"
     "bnep"
@@ -43,7 +43,7 @@ readonly BLACKLISTED_MODULES=(
 )
 
 # Critical binaries to monitor for modification
-readonly CRITICAL_BINS=(
+CRITICAL_BINS=(
     "/usr/sbin/sshd"
     "/usr/bin/sudo"
     "/sbin/iptables"
@@ -58,15 +58,15 @@ readonly CRITICAL_BINS=(
 declare -A KNOWN_OUTBOUND=()
 
 # Polling interval in seconds
-readonly WATCHDOG_INTERVAL=5
+WATCHDOG_INTERVAL=5
 
 # State files
-readonly WATCHDOG_STATE="${SENTRY_BASELINE}/watchdog-state"
-readonly WATCHDOG_PIDS="${SENTRY_BASELINE}/known_pids"
-readonly WATCHDOG_PORTS="${SENTRY_BASELINE}/known_ports"
-readonly WATCHDOG_MODULES="${SENTRY_BASELINE}/known_modules"
-readonly WATCHDOG_IPTABLES="${SENTRY_BASELINE}/iptables_hash"
-readonly WATCHDOG_BINS="${SENTRY_BASELINE}/bin_hashes"
+WATCHDOG_STATE="${SENTRY_BASELINE}/watchdog-state"
+WATCHDOG_PIDS="${SENTRY_BASELINE}/known_pids"
+WATCHDOG_PORTS="${SENTRY_BASELINE}/known_ports"
+WATCHDOG_MODULES="${SENTRY_BASELINE}/known_modules"
+WATCHDOG_IPTABLES="${SENTRY_BASELINE}/iptables_hash"
+WATCHDOG_BINS="${SENTRY_BASELINE}/bin_hashes"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # BASELINE — Snapshot current system state

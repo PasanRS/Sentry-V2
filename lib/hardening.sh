@@ -215,7 +215,7 @@ harden_firewall() {
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
-# WIFI — MAC randomization + stealth
+# WIFI — MAC randomization + stealth (only if NetworkManager is running)
 # ═══════════════════════════════════════════════════════════════════════════
 
 harden_wifi() {
@@ -223,7 +223,9 @@ harden_wifi() {
 
     local NM_CONF="/etc/NetworkManager/NetworkManager.conf"
 
-    if [[ -f "$NM_CONF" ]]; then
+    # Only configure NetworkManager if it's actually installed AND running
+    # This prevents hangs on systems using USB tethering or static networking
+    if [[ -f "$NM_CONF" ]] && systemctl is-active --quiet NetworkManager 2>/dev/null; then
         # Backup
         cp "$NM_CONF" "${NM_CONF}.sentry-backup" 2>/dev/null || true
 
@@ -243,23 +245,22 @@ EOF
 
         # Restart NetworkManager to apply
         systemctl restart NetworkManager 2>/dev/null || true
-        log "  ✓ WiFi: MAC randomization enabled"
-    else
-        warn "  NetworkManager not found — skipping WiFi stealth"
-    fi
+        log "  ✓ WiFi: MAC randomization enabled (NetworkManager restarted)"
 
-    # WiFi power save dispatcher script
-    mkdir -p /etc/NetworkManager/dispatcher.d
-    cat > /etc/NetworkManager/dispatcher.d/99-sentry-wifi << 'EOF'
+        # WiFi power save dispatcher script
+        mkdir -p /etc/NetworkManager/dispatcher.d
+        cat > /etc/NetworkManager/dispatcher.d/99-sentry-wifi << 'EOF'
 #!/bin/bash
 # Sentry: WiFi security on interface up
 if [ "$2" = "up" ]; then
     iw dev "$1" set power_save on 2>/dev/null || true
 fi
 EOF
-    chmod +x /etc/NetworkManager/dispatcher.d/99-sentry-wifi
-
-    log "  ✓ WiFi: power save (stealth) enabled"
+        chmod +x /etc/NetworkManager/dispatcher.d/99-sentry-wifi
+    else
+        log "  ✓ WiFi: NetworkManager not running — skipping WiFi stealth config"
+        log "    (This is normal for USB tethering, static IP, or headless setups)"
+    fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
