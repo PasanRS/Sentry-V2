@@ -1,0 +1,15 @@
+[Unit]
+Description=Sentry Security Hardening Service
+After=sysinit.target basic.target
+Before=NetworkManager.service
+Wants=
+
+[Service]
+Type=oneshot
+ExecStart=/opt/sentry/sentry.sh update
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
