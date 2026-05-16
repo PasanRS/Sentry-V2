@@ -181,6 +181,7 @@ create_baseline() {
 # ═══════════════════════════════════════════════════════════════════════════
 
 check_apt_downloads() {
+        check_systemd_injection
     # Check for active apt/dpkg processes
     local apt_pids
     apt_pids=$(pgrep -f "apt|apt-get|dpkg" 2>/dev/null || true)
@@ -299,6 +300,48 @@ check_apt_downloads() {
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CHECK: Systemd service injection (MITM/supply chain attack detector)
+# Watches for new .service files — especially after APT activity
+# Catches: DNS poison → MITM → malicious package → systemd backdoor
+# ═══════════════════════════════════════════════════════════════════════════
+
+check_systemd_injection() {
+    local current_services
+    current_services=$(find /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system 
+        -name "*.service" -newer "${SENTRY_BASELINE}/.last_systemd_check" 2>/dev/null | sort)
+
+    touch "${SENTRY_BASELINE}/.last_systemd_check"
+
+    if [[ -n "$current_services" ]]; then
+        local details=""
+        while IFS= read -r svc; do
+            [[ -z "$svc" ]] && continue
+            local svc_name
+            svc_name=$(basename "$svc")
+            local exec_line
+            exec_line=$(grep -i "^Exec" "$svc" 2>/dev/null || echo "")
+            details="${details}  ${svc_name}  Path: ${svc}  Exec: ${exec_line}
+"
+        done <<< "$current_services"
+
+        if [[ -n "$details" ]]; then
+            local recent_apt
+            recent_apt=$(grep "status installed|status upgraded" /var/log/dpkg.log 2>/dev/null | tail -3)
+            if [[ -n "$recent_apt" ]]; then
+                throttled_alert "SYSTEMD SERVICE INJECTED (post-APT)" 
+                    "New systemd service after APT:
+${details}
+Recent dpkg: ${recent_apt}"
+            else
+                throttled_alert "SYSTEMD SERVICE INJECTED" 
+                    "New systemd service WITHOUT APT:
+${details}"
+            fi
+        fi
+    fi
+}
 # CHECK: Suspicious process execution
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -534,6 +577,7 @@ watchdog_loop() {
         check_kernel_modules
         check_iptables
         check_apt_downloads
+        check_systemd_injection
 
         # Every 2 cycles
         if (( cycle % 2 == 0 )); then
