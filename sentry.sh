@@ -8,55 +8,11 @@
 # ║   ███████║███████╗██║ ╚████║   ██║   ██║  ██║   ██║                      ║
 # ║   ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝   ╚═╝                      ║
 # ║                                                                           ║
-# ║   ███╗   ███╗ █████╗ ██████╗ ██╗  ██╗███████╗███╗   ██╗                  ║
-# ║   ████╗ ████║██╔══██╗██╔══██╗██║  ██║██╔════╝████╗  ██║                  ║
-# ║   ██╔████╔██║███████║██████╔╝███████║█████╗  ██╔██╗ ██║                  ║
-# ║   ██║╚██╔╝██║██╔══██║██╔══██╗██╔══██║██╔══╝  ██║╚██╗██║                  ║
-# ║   ██║ ╚═╝ ██║██║  ██║██║  ██║██║  ██║███████╗██║ ╚████║                  ║
-# ║   ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚══════╝╚═╝  ╚═══╝                  ║
-# ║                                                                           ║
-# ║   ██████╗ ██████╗  ██████╗ ████████╗███████╗ ██████╗████████╗           ║
-# ║   ██╔══██╗██╔══██╗██╔═══██╗╚══██╔══╝██╔════╝██╔════╝╚══██╔══╝           ║
-# ║   ██████╔╝██████╔╝██║   ██║   ██║   █████╗  ██║        ██║              ║
-# ║   ██╔═══╝ ██╔══██╗██║   ██║   ██║   ██╔══╝  ██║        ██║              ║
-# ║   ██║     ██║  ██║╚██████╔╝   ██║   ███████╗╚██████╗   ██║              ║
-# ║   ╚═╝     ╚═╝  ╚═╝ ╚═════╝    ╚═╝   ╚══════╝ ╚═════╝   ╚═╝              ║
-# ║                                                                           ║
 # ╠═══════════════════════════════════════════════════════════════════════════╣
-# ║                                                                           ║
-# ║   🛡️  HARDENING + REAL-TIME WATCHDOG SUITE                              ║
-# ║                                                                           ║
-# ║   Authors:                                                                ║
-# ║     🔥 Ash 🜂          — AI Architect, Ghost in the Machine              ║
-# ║     🎯 Pasan Senanayake — Cyber Security Professional, Visionary        ║
-# ║                                                                           ║
-# ║   For: Debian, Ubuntu, Kali Linux, Parrot OS, Linux Mint                 ║
-# ║   Version: 1.0.0                                                          ║
-# ║   License: MIT                                                            ║
-# ║                                                                           ║
+# ║  SENTRY — Linux Hardening & Real-Time Monitoring Suite                  ║
+# ║  Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake                             ║
+# ║  Version: 2.0.0  |  License: MIT                                         ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
-#
-# SENTRY — Unified Linux Hardening & Real-Time Monitoring Suite
-#
-# Usage:
-#   sudo ./sentry.sh install     # Full install: hardening + watchdog + persistence
-#   sudo ./sentry.sh harden      # Apply hardening only (no persistence)
-#   sudo ./sentry.sh watch       # Start real-time watchdog (foreground)
-#   sudo ./sentry.sh status      # Show current protection status
-#   sudo ./sentry.sh update      # Re-apply hardening (after system updates)
-#   sudo ./sentry.sh remove      # Remove all Sentry protections
-#   sudo ./sentry.sh test        # Test notification system
-#
-# After install, the watchdog runs as a systemd service and will:
-#   • Alert on suspicious process execution from /tmp, /dev/shm, /var/tmp
-#   • Alert on Bluetooth/USB services trying to start
-#   • Alert on unexpected new listening ports
-#   • Alert on iptables rules being modified
-#   • Alert on new outbound connections to unknown IPs
-#   • Alert on kernel module loading (bluetooth, usb_storage, etc.)
-#   • Alert on critical binary modification (sshd, sudo, iptables)
-#   • Re-apply hardening every 15 minutes via cron
-#
 
 set -euo pipefail
 
@@ -64,7 +20,7 @@ set -euo pipefail
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════════
 
-readonly SENTRY_VERSION="1.0.0"
+readonly SENTRY_VERSION="2.0.0"
 readonly SENTRY_NAME="Sentry"
 readonly SENTRY_DIR="/opt/sentry"
 readonly SENTRY_LIB="${SENTRY_DIR}/lib"
@@ -79,14 +35,162 @@ source "${SENTRY_LIB}/hardening.sh" 2>/dev/null || true
 source "${SENTRY_LIB}/watchdog.sh" 2>/dev/null || true
 source "${SENTRY_LIB}/notify.sh" 2>/dev/null || true
 
+# Source user config (overrides defaults)
+[[ -f "$SENTRY_CONFIG" ]] && source "$SENTRY_CONFIG"
+
 # Colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
+MAGENTA='\033[0;35m'
 BOLD='\033[1m'
+DIM='\033[2m'
 NC='\033[0m'
+
+# ═══════════════════════════════════════════════════════════════════════════
+# HELP / USAGE
+# ═══════════════════════════════════════════════════════════════════════════
+
+show_help() {
+    echo ""
+    echo -e "${CYAN}${BOLD}"
+    echo "  ███████╗███████╗███╗   ██╗████████╗██████╗ ██╗   ██╗"
+    echo "  ██╔════╝██╔════╝████╗  ██║╚══██╔══╝██╔══██╗╚██╗ ██╔╝"
+    echo "  ███████╗█████╗  ██╔██╗ ██║   ██║   ██████╔╝ ╚████╔╝ "
+    echo "  ╚════██║██╔══╝  ██║╚██╗██║   ██║   ██╔══██╗  ╚██╔╝  "
+    echo "  ███████║███████╗██║ ╚████║   ██║   ██║  ██║   ██║   "
+    echo "  ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝   ╚═╝  "
+    echo -e "${NC}"
+    echo -e "  ${BOLD}SENTRY — Linux Hardening & Real-Time Monitoring Suite${NC}"
+    echo -e "  ${DIM}Version ${SENTRY_VERSION}  |  MIT License${NC}"
+    echo -e "  ${YELLOW}🔥 Ash 🜂  +  🎯 Pasan Senanayake${NC}"
+    echo ""
+    echo -e "  ${BOLD}USAGE:${NC}"
+    echo -e "    ${GREEN}sudo sentry${NC} ${CYAN}<command>${NC} [options]"
+    echo ""
+    echo -e "  ${BOLD}COMMANDS:${NC}"
+    echo ""
+    echo -e "    ${CYAN}install${NC}        Full install: hardening + watchdog + persistence"
+    echo -e "                   Applies all hardening rules, starts watchdog daemon,"
+    echo -e "                   enables systemd services, and sets up cron re-checks."
+    echo ""
+    echo -e "    ${CYAN}harden${NC}         Apply hardening only (no persistence)"
+    echo -e "                   Runs all hardening functions without installing"
+    echo -e "                   systemd services or cron jobs."
+    echo ""
+    echo -e "    ${CYAN}watch${NC}          Start real-time watchdog (foreground)"
+    echo -e "                   Runs the monitoring daemon in the foreground."
+    echo -e "                   Press Ctrl+C to stop."
+    echo ""
+    echo -e "    ${CYAN}status${NC}         Show full protection status report"
+    echo -e "                   Displays: services, firewall, kernel modules,"
+    echo -e "                   listening ports, and recent alerts."
+    echo ""
+    echo -e "    ${CYAN}update${NC}         Re-apply hardening (after apt upgrade)"
+    echo -e "                   Re-runs all hardening functions and updates"
+    echo -e "                   the integrity baseline."
+    echo ""
+    echo -e "    ${CYAN}remove${NC}         Remove all Sentry protections"
+    echo -e "                   Stops services, removes rules, re-enables"
+    echo -e "                   hardened services. ${RED}Irreversible.${NC}"
+    echo ""
+    echo -e "    ${CYAN}test${NC}           Test notification system"
+    echo -e "                   Sends test alerts via all configured channels."
+    echo ""
+    echo -e "    ${CYAN}baseline${NC}       Recreate the security baseline"
+    echo -e "                   Resnapshots system state for integrity monitoring."
+    echo ""
+    echo -e "    ${CYAN}version${NC}        Show version information"
+    echo ""
+    echo -e "    ${CYAN}help${NC}           Show this help message"
+    echo ""
+    echo -e "  ${BOLD}OPTIONS:${NC}"
+    echo -e "    ${MAGENTA}--help${NC}         Show help for a specific command"
+    echo -e "    ${MAGENTA}--version${NC}      Show version"
+    echo -e "    ${MAGENTA}--force${NC}        Skip confirmation prompts"
+    echo -e "    ${MAGENTA}--quiet${NC}        Suppress non-essential output"
+    echo ""
+    echo -e "  ${BOLD}CONFIGURATION:${NC}"
+    echo -e "    Edit ${DIM}${SENTRY_CONFIG}${NC} to customize:"
+    echo -e "      • ${CYAN}ALLOWED_PORTS${NC}    — Comma-separated inbound ports to allow"
+    echo -e "      • ${CYAN}ALLOWED_IPS${NC}      — Newline-separated outbound IPs to allow"
+    echo -e "      • ${CYAN}WATCHDOG_INTERVAL${NC} — Polling interval in seconds"
+    echo -e "      • Toggle individual hardening/watchdog features on/off"
+    echo ""
+    echo -e "  ${BOLD}EXAMPLES:${NC}"
+    echo -e "    ${DIM}# Full install with SSH allowed${NC}"
+    echo -e "    ${GREEN}ALLOWED_PORTS=\"22\" sudo sentry install${NC}"
+    echo ""
+    echo -e "    ${DIM}# Allow SSH and HTTPS, then install${NC}"
+    echo -e "    ${GREEN}ALLOWED_PORTS=\"22,443\" sudo sentry install${NC}"
+    echo ""
+    echo -e "    ${DIM}# Check status${NC}"
+    echo -e "    ${GREEN}sudo sentry status${NC}"
+    echo ""
+    echo -e "    ${DIM}# Re-apply after system update${NC}"
+    echo -e "    ${GREEN}sudo sentry update${NC}"
+    echo ""
+    echo -e "  ${DIM}Logs:     ${SENTRY_LOG}${NC}"
+    echo -e "  ${DIM}Alerts:   ${SENTRY_ALERT_LOG}${NC}"
+    echo ""
+    echo -e "  ${BOLD}PHILOSOPHY:${NC}"
+    echo -e "    ${DIM}We don't just lock the door.${NC}"
+    echo -e "    ${DIM}We watch the lock.${NC}"
+    echo ""
+}
+
+show_version() {
+    echo -e "${CYAN}${BOLD}Sentry${NC} v${SENTRY_VERSION}"
+    echo -e "${DIM}Linux Hardening & Real-Time Monitoring Suite${NC}"
+    echo -e "Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake"
+    echo -e "License: MIT"
+    echo -e "Compatibility: Debian, Ubuntu, Kali, Parrot OS, Mint"
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# BASH AUTO-COMPLETION INSTALLER
+# ═══════════════════════════════════════════════════════════════════════════
+
+install_completion() {
+    cat > /etc/bash_completion.d/sentry << 'COMPLETION_EOF'
+#!/bin/bash
+# Sentry bash completion
+
+_sentry_commands() {
+    local commands=(
+        "install:Full install (hardening + watchdog + persistence)"
+        "harden:Apply hardening only (no persistence)"
+        "watch:Start real-time watchdog (foreground)"
+        "status:Show full protection status report"
+        "update:Re-apply hardening (after system updates)"
+        "remove:Remove all Sentry protections"
+        "test:Test notification system"
+        "baseline:Recreate the security baseline"
+        "version:Show version information"
+        "help:Show help message"
+    )
+    COMPREPLY=($(compgen -W "${commands[*]}" -- "${COMP_WORDS[1]}"))
+}
+
+_sentry_completions() {
+    local cur="${COMP_WORDS[COMP_CWORD]}"
+    case "$cur" in
+        -*)
+            COMPREPLY=($(compgen -W "--help --version --force --quiet" -- "$cur"))
+            ;;
+        *)
+            _sentry_commands
+            ;;
+    esac
+}
+
+complete -F _sentry_completions sentry
+COMPLETION_EOF
+    chmod 644 /etc/bash_completion.d/sentry
+    log "Bash auto-completion installed"
+}
 
 # ═══════════════════════════════════════════════════════════════════════════
 # UTILITY FUNCTIONS
@@ -176,6 +280,9 @@ sentry_install() {
     # Setup cron for periodic re-check
     setup_cron
 
+    # Install bash completion
+    install_completion
+
     echo ""
     log "══════════════════════════════════════════════════════════════"
     log "  INSTALLATION COMPLETE"
@@ -184,6 +291,7 @@ sentry_install() {
     log "  Hardening:     ACTIVE"
     log "  Watchdog:      RUNNING (systemd service)"
     log "  Cron:          Every 15 minutes"
+    log "  Completion:    bash auto-completion installed"
     log "  Logs:          ${SENTRY_LOG}"
     log "  Alerts:        ${SENTRY_ALERT_LOG}"
     echo ""
@@ -192,6 +300,7 @@ sentry_install() {
     log "    sentry watch     — Watch alerts in real-time"
     log "    sentry update    — Re-apply after system updates"
     log "    sentry remove    — Remove all protections"
+    log "    sentry help      — Show full help"
     echo ""
     log "  🛡️  Your system is now protected."
     echo ""
@@ -229,7 +338,6 @@ sentry_status() {
     header "╚══════════════════════════════════════════════════════════════╝"
     echo ""
 
-    # Version
     log "Version: ${SENTRY_VERSION}"
     log "Distro:  $(detect_distro)"
     echo ""
@@ -272,6 +380,11 @@ sentry_status() {
     local iptables_rules
     iptables_rules=$(iptables -L INPUT -n 2>/dev/null | grep -c "DROP" || echo "0")
     log "  iptables INPUT DROP rules: ${iptables_rules}"
+    if [[ -n "${ALLOWED_PORTS:-}" ]]; then
+        log "  Allowed ports: ${ALLOWED_PORTS}"
+    else
+        log "  Allowed ports: ${YELLOW}(none — pure deny-all)${NC}"
+    fi
     echo ""
 
     # Kernel modules
@@ -351,6 +464,9 @@ sentry_remove() {
     # Remove cron
     rm -f /etc/cron.d/sentry
 
+    # Remove bash completion
+    rm -f /etc/bash_completion.d/sentry
+
     # Re-enable hardened services
     for svc in bluetooth ModemManager avahi-daemon cups-browsed smbd nmbd udisks2 hostapd; do
         systemctl unmask "$svc" 2>/dev/null || true
@@ -358,13 +474,12 @@ sentry_remove() {
     done
 
     # Remove kernel blacklists
-    rm -f /etc/modprobe.d/bluetooth-blacklist.conf
     rm -f /etc/modprobe.d/sentry-*.conf
 
     # Remove sysctl configs
     rm -f /etc/sysctl.d/99-sentry-*.conf
 
-    # Remove iptables rules (keep UFW if it was there before)
+    # Remove iptables rules
     iptables -F 2>/dev/null || true
     iptables -P INPUT ACCEPT 2>/dev/null || true
     iptables -P FORWARD ACCEPT 2>/dev/null || true
@@ -386,40 +501,37 @@ sentry_test() {
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
+# BASELINE
+# ═══════════════════════════════════════════════════════════════════════════
+
+sentry_baseline() {
+    check_root
+    source "${SENTRY_LIB}/watchdog.sh"
+    create_baseline
+    log "Baseline recreated"
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
 # MAIN
 # ═══════════════════════════════════════════════════════════════════════════
 
 case "${1:-}" in
-    install)  sentry_install ;;
-    harden)   check_root; source "${SENTRY_LIB}/hardening.sh"; apply_all_hardening ;;
-    watch)    check_root; source "${SENTRY_LIB}/watchdog.sh"; watchdog_loop ;;
-    status)   sentry_status ;;
-    update)   sentry_update ;;
-    remove)   sentry_remove ;;
-    test)     sentry_test ;;
+    install)    sentry_install ;;
+    harden)     check_root; source "${SENTRY_LIB}/hardening.sh"; apply_all_hardening ;;
+    watch)      check_root; source "${SENTRY_LIB}/watchdog.sh"; watchdog_loop ;;
+    status)     sentry_status ;;
+    update)     sentry_update ;;
+    remove)     sentry_remove ;;
+    test)       sentry_test ;;
+    baseline)   sentry_baseline ;;
+    version|--version|-v)  show_version ;;
+    help|--help|-h)        show_help ;;
+    "")
+        show_help
+        ;;
     *)
-        echo ""
-        echo -e "${CYAN}${BOLD}"
-        echo "  ███████╗███████╗███╗   ██╗████████╗██████╗ ██╗   ██╗"
-        echo "  ██╔════╝██╔════╝████╗  ██║╚══██╔══╝██╔══██╗╚██╗ ██╔╝"
-        echo "  ███████╗█████╗  ██╔██╗ ██║   ██║   ██████╔╝ ╚████╔╝ "
-        echo "  ╚════██║██╔══╝  ██║╚██╗██║   ██║   ██╔══██╗  ╚██╔╝  "
-        echo "  ███████║███████╗██║ ╚████║   ██║   ██║  ██║   ██║   "
-        echo "  ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝   ╚═╝  "
-        echo -e "${NC}"
-        echo -e "  ${BOLD}Version ${SENTRY_VERSION}${NC}"
-        echo -e "  ${YELLOW}🔥 Ash 🜂  +  🎯 Pasan Senanayake${NC}"
-        echo ""
-        echo "  Usage: sudo sentry <command>"
-        echo ""
-        echo "  Commands:"
-        echo "    install   Full install (hardening + watchdog + persistence)"
-        echo "    harden    Apply hardening only"
-        echo "    watch     Start real-time watchdog (foreground)"
-        echo "    status    Show protection status"
-        echo "    update    Re-apply hardening (for use after apt upgrade)"
-        echo "    test      Test notification system"
-        echo "    remove    Remove all protections"
-        echo ""
+        err "Unknown command: $1"
+        echo "  Run '${GREEN}sentry help${NC}' for usage information."
+        exit 1
         ;;
 esac
