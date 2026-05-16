@@ -58,7 +58,7 @@ CRITICAL_BINS=(
 declare -A KNOWN_OUTBOUND=()
 
 # Polling interval in seconds
-WATCHDOG_INTERVAL=5
+WATCHDOG_INTERVAL=10
 
 # State files
 WATCHDOG_STATE="${SENTRY_BASELINE}/watchdog-state"
@@ -113,29 +113,31 @@ create_baseline() {
 # ═══════════════════════════════════════════════════════════════════════════
 
 check_suspicious_processes() {
-    for path in "${SUSPICIOUS_PATHS[@]}"; do
-        if [[ -d "$path" ]]; then
-            # Find processes with executable in suspicious paths
-            local pids
-            pids=$(lsof +D "$path" 2>/dev/null | grep -E "REG.*txt" | awk '{print $2}' | sort -u)
+    # Fast check: scan /proc for processes with exe in suspicious paths
+    # Avoids lsof +D which hangs on busy /tmp directories
+    for pid_dir in /proc/[0-9]*; do
+        local pid
+        pid=$(basename "$pid_dir" 2>/dev/null)
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
 
-            if [[ -n "$pids" ]]; then
-                for pid in $pids; do
-                    local comm exe
-                    comm=$(ps -p "$pid" -o comm= 2>/dev/null || echo "unknown")
-                    exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null || echo "unknown")
+        local exe
+        exe=$(readlink -f "$pid_dir/exe" 2>/dev/null) || continue
 
-                    # Skip known-safe processes
-                    case "$comm" in
-                        bash|sh|zsh|python*|perl|node|systemd|sshd|cron|bash)
-                            continue ;;
-                    esac
+        for path in "${SUSPICIOUS_PATHS[@]}"; do
+            if [[ "$exe" == "$path"* ]]; then
+                local comm
+                comm=$(ps -p "$pid" -o comm= 2>/dev/null || echo "unknown")
 
-                    scream_alert "SUSPICIOUS PROCESS" \
-                        "PID=${pid} COMM=${comm} EXE=${exe} PATH=${path}"
-                done
+                # Skip known-safe processes
+                case "$comm" in
+                    bash|sh|zsh|python*|perl|node|systemd|sshd|cron|cat|grep|awk|sed)
+                        continue ;;
+                esac
+
+                scream_alert "SUSPICIOUS PROCESS" \
+                    "PID=${pid} COMM=${comm} EXE=${exe} PATH=${path}"
             fi
-        fi
+        done
     done
 }
 
