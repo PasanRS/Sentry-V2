@@ -25,18 +25,24 @@ readonly SENTRY_NAME="Sentry"
 readonly SENTRY_DIR="/opt/sentry"
 readonly SENTRY_LIB="${SENTRY_DIR}/lib"
 readonly SENTRY_CONFIG="${SENTRY_DIR}/sentry.conf"
-readonly SENTRY_LOG="/var/log/sentry.log"
-readonly SENTRY_ALERT_LOG="/var/log/sentry-alerts.log"
 readonly SENTRY_BASELINE="${SENTRY_DIR}/.baseline"
 readonly SENTRY_LOCK="/var/run/sentry.lock"
+
+# Default log locations (overridable via sentry.conf)
+SENTRY_LOG="/var/log/sentry.log"
+SENTRY_ALERT_LOG="/var/log/sentry-alerts.log"
 
 # Source library files
 source "${SENTRY_LIB}/hardening.sh" 2>/dev/null || true
 source "${SENTRY_LIB}/watchdog.sh" 2>/dev/null || true
 source "${SENTRY_LIB}/notify.sh" 2>/dev/null || true
 
-# Source user config (overrides defaults)
+# Source user config (overrides defaults including log paths)
 [[ -f "$SENTRY_CONFIG" ]] && source "$SENTRY_CONFIG"
+
+# Make log paths readonly after config is sourced
+readonly SENTRY_LOG
+readonly SENTRY_ALERT_LOG
 
 # Colors
 RED='\033[0;31m'
