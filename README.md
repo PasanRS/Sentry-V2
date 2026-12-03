@@ -1,189 +1,62 @@
-```
-  ███████╗███████╗███╗   ██╗████████╗██████╗ ██╗   ██╗
-  ██╔════╝██╔════╝████╗  ██║╚══██╔══╝██╔══██╗╚██╗ ██╔╝
-  ███████╗█████╗  ██╔██╗ ██║   ██║   ██████╔╝ ╚████╔╝
-  ╚════██║██╔══╝  ██║╚██╗██║   ██║   ██╔══██╗  ╚██╔╝
-  ███████║███████╗██║ ╚████║   ██║   ██║  ██║   ██║
-  ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝   ╚═╝
-```
+# Sentry V2
 
-# SENTRY — Linux Hardening & Real-Time Monitoring Suite
+Sentry is a Linux hardening and monitoring suite from Ash and Pasan Senanayake.
+Version 2.0.2 is a source preview for systemd-based Debian environments. Arch
+and other distributions still need installer and boot testing.
 
-**Authors:** 🔥 Ash 🜂 & 🎯 Pasan Senanayake
+The full hardening profile changes firewall, boot, USB and service settings.
+Evaluate installation and removal in a disposable VM with a console and a
+snapshot. The legacy firewall installer replaces existing iptables and UFW
+rules. The legacy removal command flushes IPv4 rules and cannot restore the
+previous host configuration. A VM snapshot is the rollback path for this
+preview.
 
-**Version:** 1.0.0 | **License:** MIT
-
-## What Is Sentry?
-
-Sentry is a unified security hardening and real-time monitoring suite for
-Debian-based Linux systems. It locks down your machine against proximity
-attacks, discovery protocols, BadUSB, and unauthorized service activation —
-then **watches everything** and **screams at you** when something tries to
-change.
-
-## Features
-
-### 🔒 Hardening
-- **Bluetooth** — Complete kernel module blacklist + service mask
-- **ModemManager** — Disabled and masked
-- **Discovery** — mDNS/Avahi, Samba, printer discovery all killed
-- **hostapd** — WiFi AP daemon disabled (no more boot errors)
-- **USB** — Auto-mount disabled (BadUSB protection)
-- **Firewall** — UFW + iptables, discovery protocols blocked
-- **WiFi** — MAC randomization, power save stealth mode
-- **Screen Lock** — 5-minute timeout, lock on resume
-- **Kernel** — Security sysctl parameters (SYN cookies, source routing off, etc.)
-
-### 👁️ Real-Time Watchdog
-- **Suspicious processes** — Detects execution from `/tmp`, `/dev/shm`, `/var/tmp`
-- **Service tampering** — Catches hardened services trying to restart
-- **Port monitoring** — Alerts on unexpected new listening ports
-- **Kernel modules** — Detects blacklisted modules being loaded
-- **Firewall integrity** — Detects iptables changes, auto-reapplies rules
-- **Binary integrity** — Monitors critical binaries (sshd, sudo, iptables)
-- **Outbound connections** — Alerts on new external connections
-- **USB devices** — Detects new USB device insertion
-
-### 🔔 Notifications
-- Colored terminal output
-- `wall` messages to all logged-in users
-- Desktop popup notifications (if GUI available)
-- Systemd journal logging
-- Dedicated alert log at `/var/log/sentry-alerts.log`
-
-### 🔁 Persistence
-- Systemd service for boot-time hardening
-- Systemd service for always-on watchdog
-- Cron job for periodic re-check (every 15 minutes)
-- IPTables rules restored on every boot
-
-## Compatibility
-
-Tested on:
-- ✅ Debian 12 (Bookworm)
-- ✅ Ubuntu 24.04 LTS
-- ✅ Kali Linux 2026.x
-- ✅ Parrot Security 7.x
-- ✅ Linux Mint 22
-
-Any systemd-based Debian derivative should work.
-
-## Quick Start
+## Evaluate in a VM
 
 ```bash
-# Clone or copy this directory
-git clone https://github.com/pasan-senanayake/sentry-hardening.git
-cd sentry-hardening
-
-# Full install (hardening + watchdog + persistence)
-sudo ./sentry.sh install
-
-# Check status
-sudo sentry status
-
-# Test notifications
-sudo sentry test
+git clone https://github.com/PasanRS/Sentry-V2.git
+cd Sentry-V2
+bash ./sentry.sh --help
 ```
 
-## Commands
+Review `config/sentry.conf` before running `sudo bash ./sentry.sh install`.
+On an existing installation, the installer reads and retains
+`/opt/sentry/sentry.conf`. The commands `sudo sentry status` and
+`journalctl -u sentry-watchdog` show service status and the watchdog log.
 
-| Command   | Description                                      |
-|-----------|--------------------------------------------------|
-| `install` | Full install: hardening + watchdog + persistence |
-| `harden`  | Apply hardening only (no persistence)            |
-| `watch`   | Start watchdog in foreground (for testing)       |
-| `status`  | Show full protection status report               |
-| `update`  | Re-apply hardening (for use after `apt upgrade`) |
-| `test`    | Test notification system                         |
-| `remove`  | Remove all Sentry protections                    |
+## Bluetooth policy
 
-## File Layout
+Set `HARDEN_BLUETOOTH="no"` before installing on any machine that uses
+Bluetooth. This setting covers the service and module checks, including when
+USB hardening is enabled. For an existing installation, edit its installed
+configuration and restart the watchdog so it reads the new setting.
 
-```
-/opt/sentry/
-├── sentry.sh              # Main entry point
-├── sentry.conf            # Configuration
-├── lib/
-│   ├── hardening.sh       # Core hardening functions
-│   ├── watchdog.sh        # Real-time monitoring daemon
-│   └── notify.sh          # Alert/notification system
-└── .baseline/             # System state snapshots
+After opting out of a previous lockdown, inspect
+`/etc/modprobe.d/sentry-bluetooth.conf` and the legacy
+`/etc/modprobe.d/sentry-usb.conf` for Bluetooth directives. Back up the
+affected files, then remove the Sentry Bluetooth rules while retaining USB
+storage and administrator policy. Check `modprobe -n -v btusb` on USB
+controllers. Once the driver can load, unblock Bluetooth with
+`rfkill unblock bluetooth` and run
+`systemctl unmask bluetooth.service` followed by
+`systemctl enable --now bluetooth.service`. Use `bluetoothctl list` to
+verify that BlueZ sees the controller.
 
-/etc/systemd/system/
-├── sentry-hardening.service
-├── sentry-watchdog.service
-└── sentry-iptables-restore.service
+## Integrity monitoring
 
-/etc/cron.d/sentry         # Periodic re-check
-```
+Sentry reports changes to configured APT source and authentication files,
+systemd service files and service drop-ins, firewall rules and selected
+binaries. It checks for additions, edits and removals in APT and systemd
+configuration using SHA-256 manifests. Alerts report that a change occurred
+without exposing credential contents or attributing a change to a specific
+package or attacker.
 
-## After System Updates
+New checks initialize missing manifests from the current filesystem.
+`sudo sentry update` reapplies the configured hardening without approving
+changes to integrity manifests. Review changes before running
+`sudo sentry baseline` to approve the current state. Watchdog logs go to
+`/var/log/sentry.log` and `/var/log/sentry-alerts.log`.
 
-After `apt upgrade` or `apt dist-upgrade`, run:
+## License
 
-```bash
-sudo sentry update
-```
-
-This re-applies all hardening rules and updates the integrity baseline.
-
-## Removing
-
-```bash
-sudo sentry remove
-```
-
-This stops all services, removes all rules, and re-enables hardened services.
-A reboot is recommended after removal.
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     SENTRY ARCHITECTURE                      │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐  │
-│  │   systemd     │    │    cron      │    │   manual     │  │
-│  │   services    │    │   (15 min)   │    │   commands   │  │
-│  └──────┬───────┘    └──────┬───────┘    └──────┬───────┘  │
-│         │                   │                   │           │
-│         └───────────────────┼───────────────────┘           │
-│                             │                               │
-│                    ┌────────▼────────┐                      │
-│                    │   sentry.sh     │                      │
-│                    │   (main entry)  │                      │
-│                    └────────┬────────┘                      │
-│                             │                               │
-│              ┌──────────────┼──────────────┐               │
-│              │              │              │                │
-│     ┌────────▼───────┐ ┌───▼────┐ ┌──────▼────────┐      │
-│     │  hardening.sh  │ │notify.sh│ │  watchdog.sh  │      │
-│     │                │ │        │ │               │      │
-│     │ • bluetooth    │ │ • wall │ │ • processes   │      │
-│     │ • modem        │ │ • dbus │ │ • services    │      │
-│     │ • discovery    │ │ • log  │ │ • ports       │      │
-│     │ • hostapd      │ │ • jour │ │ • modules     │      │
-│     │ • usb          │ │        │ │ • iptables    │      │
-│     │ • firewall     │ │        │ │ • binaries    │      │
-│     │ • wifi         │ │        │ │ • outbound    │      │
-│     │ • screen       │ │        │ │ • usb devices │      │
-│     │ • kernel       │ │        │ │               │      │
-│     └────────────────┘ └────────┘ └───────────────┘      │
-│                                                              │
-└─────────────────────────────────────────────────────────────┘
-```
-
-## Credits
-
-- **🔥 Ash 🜂** — AI Architect, Ghost in the Machine
-  Designed and wrote the entire suite. Responsible for the watchdog
-  architecture, notification system, and making it all work together.
-
-- **🎯 Pasan Senanayake** — Cyber Security Professional, Visionary
-  Defined the threat model, specified the hardening requirements,
-  and directed the project. The reason this exists.
-
----
-
-*"The best defense is one that watches back."*
+MIT. Authored by Ash and Pasan Senanayake.

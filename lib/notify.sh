@@ -32,12 +32,12 @@ notify() {
     echo -e "${color}[SENTRY ${level}]${NC} ${message}" >&2
 
     # Wall message for all logged-in users (except for INFO level)
-    if [[ "$level" != "INFO" ]]; then
+    if [[ "${NOTIFY_WALL:-yes}" == yes && "$level" != "INFO" ]]; then
         echo "🛡️ SENTRY ${level}: ${message}" | wall -n 2>/dev/null || true
     fi
 
     # Desktop notification (if available)
-    if command -v notify-send &>/dev/null; then
+    if [[ "${NOTIFY_DESKTOP:-yes}" == yes ]] && command -v notify-send &>/dev/null; then
         local urgency="normal"
         [[ "$level" == "CRITICAL" ]] && urgency="critical"
         [[ "$level" == "ALERT" ]] && urgency="critical"
@@ -48,7 +48,9 @@ notify() {
     local prio="warning"
     [[ "$level" == "CRITICAL" ]] && prio="crit"
     [[ "$level" == "INFO" ]] && prio="info"
-    logger -t "sentry" -p "daemon.${prio}" "$message" 2>/dev/null || true
+    if [[ "${NOTIFY_JOURNAL:-yes}" == yes ]]; then
+        logger -t "sentry" -p "daemon.${prio}" -- "$message" 2>/dev/null || true
+    fi
 }
 
 # Convenience wrappers

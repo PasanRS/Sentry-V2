@@ -1,11 +1,10 @@
 [Unit]
 Description=Sentry Real-Time Security Watchdog
 After=sentry-hardening.service
-Wants=sentry-hardening.service
 
 [Service]
 Type=simple
-ExecStart=/bin/bash -c 'source /opt/sentry/lib/watchdog.sh; watchdog_loop'
+ExecStart=/opt/sentry/sentry.sh watch
 Restart=always
 RestartSec=10
 StandardOutput=journal
@@ -14,7 +13,7 @@ StandardError=journal
 # Security hardening for the watchdog itself
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/sentry /var/log /var/run
+ReadWritePaths=/opt/sentry/.baseline /var/log
 PrivateTmp=yes
 
 [Install]

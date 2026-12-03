@@ -265,12 +265,6 @@ EOF
         echo "-1" > /sys/module/usbcore/parameters/autosuspend 2>/dev/null || true
     fi
 
-    # Disable Bluetooth over USB (already blacklisted, but extra layer)
-    cat >> /etc/modprobe.d/sentry-usb.conf << 'EOF'
-# Disable Bluetooth over USB
-install btusb /bin/false
-EOF
-
     # USBGuard-style: block new USB devices by default
     # This is the nuclear option — blocks ALL new USB HID devices
     # Comment out if you need USB keyboard/mouse
@@ -316,7 +310,7 @@ harden_firewall() {
     iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
 
     # Allow user-configured ports from sentry.conf
-    if [[ -n "$ALLOWED_PORTS" ]]; then
+    if [[ -n "${ALLOWED_PORTS:-}" ]]; then
         IFS=',' read -ra PORTS <<< "$ALLOWED_PORTS"
         for port in "${PORTS[@]}"; do
             port=$(echo "$port" | tr -d ' ')
@@ -371,7 +365,7 @@ harden_firewall() {
         ufw default deny incoming 2>/dev/null || true
         ufw default allow outgoing 2>/dev/null || true
 
-        if [[ -n "$ALLOWED_PORTS" ]]; then
+        if [[ -n "${ALLOWED_PORTS:-}" ]]; then
             IFS=',' read -ra PORTS <<< "$ALLOWED_PORTS"
             for port in "${PORTS[@]}"; do
                 port=$(echo "$port" | tr -d ' ')
@@ -401,7 +395,7 @@ harden_firewall() {
     log "    → All discovery blocked (mDNS, LLMNR, NetBIOS, SSDP, WS-Discovery)"
     log "    → Broadcast + multicast DROP"
     log "    → IPv6 completely firewalled off"
-    if [[ -n "$ALLOWED_PORTS" ]]; then
+    if [[ -n "${ALLOWED_PORTS:-}" ]]; then
         log "    → User-allowed ports: ${ALLOWED_PORTS}"
     else
         log "    → No user-allowed ports (pure deny-all)"
@@ -545,45 +539,25 @@ apply_all_hardening() {
     log "══════════════════════════════════════════════════════════════"
     echo ""
 
-    # Phase 0: Ensure internet access safety net FIRST
     ensure_network_access
 
-    # Phase 1: Kill IPv6, broadcast, multicast
-    disable_ipv6
-    disable_broadcast_multicast
+    if [[ "${HARDEN_KERNEL:-yes}" == yes ]]; then
+        disable_ipv6
+        disable_broadcast_multicast
+        harden_kernel
+    fi
+    if [[ "${HARDEN_BLUETOOTH:-yes}" == yes ]]; then
+        harden_bluetooth
+    elif [[ -e /etc/modprobe.d/sentry-bluetooth.conf ]] ||
+         modprobe -c | grep -E '^install btusb ' >/dev/null; then
+        warn "Bluetooth hardening opted out, but a BT module rule is still present. Review the previous policy before enabling Bluetooth."
+    fi
+    if [[ "${HARDEN_DISCOVERY:-yes}" == yes ]]; then harden_discovery; fi
+    if [[ "${HARDEN_HOSTAPD:-yes}" == yes ]]; then harden_hostapd; fi
+    if [[ "${HARDEN_USB:-yes}" == yes ]]; then harden_usb; fi
+    if [[ "${HARDEN_FIREWALL:-yes}" == yes ]]; then harden_firewall; fi
+    if [[ "${HARDEN_WIFI:-yes}" == yes ]]; then harden_wifi; fi
+    if [[ "${HARDEN_SCREEN:-yes}" == yes ]]; then harden_screen; fi
 
-    # Phase 2: Harden services
-    harden_bluetooth
-    harden_discovery
-    harden_hostapd
-    harden_usb
-
-    # Phase 3: Firewall (after services are down)
-    harden_firewall
-
-    # Phase 4: WiFi stealth
-    harden_wifi
-
-    # Phase 5: Screen lock
-    harden_screen
-
-    # Phase 6: Kernel parameters
-    harden_kernel
-
-    echo ""
-    log "══════════════════════════════════════════════════════════════"
-    log "  ALL HARDENING APPLIED"
-    log "══════════════════════════════════════════════════════════════"
-    echo ""
-    log "  ${GREEN}✓${NC} Internet access:    SAFE (NetworkManager + ModemManager)"
-    log "  ${GREEN}✓${NC} IPv6:               DISABLED (kernel + firewall)"
-    log "  ${GREEN}✓${NC} Broadcast/Multicast: KILLED"
-    log "  ${GREEN}✓${NC} Bluetooth:          BLACKLISTED"
-    log "  ${GREEN}✓${NC} USB attack surface: MINIMIZED"
-    log "  ${GREEN}✓${NC} Discovery protocols: BLOCKED"
-    log "  ${GREEN}✓${NC} Firewall:           DENY-ALL (user ports configurable)"
-    log "  ${GREEN}✓${NC} Kernel:             HARDENED"
-    echo ""
-    log "  ${DIM}We don't just lock the door. We watch the lock.${NC}"
-    echo ""
+    log "Configured hardening steps finished."
 }

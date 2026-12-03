@@ -11,7 +11,7 @@
 # ╠═══════════════════════════════════════════════════════════════════════════╣
 # ║  SENTRY — Linux Hardening & Real-Time Monitoring Suite                  ║
 # ║  Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake                             ║
-# ║  Version: 2.0.0  |  License: MIT                                         ║
+# ║  Version: 2.0.2  |  License: MIT                                         ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 set -euo pipefail
@@ -20,25 +20,30 @@ set -euo pipefail
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════════
 
-readonly SENTRY_VERSION="2.0.0"
+readonly SENTRY_VERSION="2.0.2"
 readonly SENTRY_NAME="Sentry"
 readonly SENTRY_DIR="/opt/sentry"
 readonly SENTRY_LIB="${SENTRY_DIR}/lib"
 readonly SENTRY_CONFIG="${SENTRY_DIR}/sentry.conf"
 readonly SENTRY_BASELINE="${SENTRY_DIR}/.baseline"
-readonly SENTRY_LOCK="/var/run/sentry.lock"
+readonly SCRIPT_DIR="$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 
 # Default log locations (overridable via sentry.conf)
 SENTRY_LOG="/var/log/sentry.log"
 SENTRY_ALERT_LOG="/var/log/sentry-alerts.log"
 
-# Source library files
-source "${SENTRY_LIB}/hardening.sh" 2>/dev/null || true
-source "${SENTRY_LIB}/watchdog.sh" 2>/dev/null || true
-source "${SENTRY_LIB}/notify.sh" 2>/dev/null || true
-
-# Source user config (overrides defaults including log paths)
-[[ -f "$SENTRY_CONFIG" ]] && source "$SENTRY_CONFIG"
+# Installed entry points resolve to /opt/sentry. Checkout commands use checkout code.
+if [[ "${1:-}" != "help" && "${1:-}" != "--help" && "${1:-}" != "-h" &&
+      "${1:-}" != "version" && "${1:-}" != "--version" && "${1:-}" != "-v" ]]; then
+    source "${SCRIPT_DIR}/lib/hardening.sh"
+    source "${SCRIPT_DIR}/lib/watchdog.sh"
+    source "${SCRIPT_DIR}/lib/notify.sh"
+    if [[ -f "$SENTRY_CONFIG" ]]; then
+        source "$SENTRY_CONFIG"
+    elif [[ -f "${SCRIPT_DIR}/config/sentry.conf" ]]; then
+        source "${SCRIPT_DIR}/config/sentry.conf"
+    fi
+fi
 
 # Make log paths readonly after config is sourced
 readonly SENTRY_LOG
@@ -80,11 +85,11 @@ show_help() {
     echo ""
     echo -e "    ${CYAN}install${NC}        Full install: hardening + watchdog + persistence"
     echo -e "                   Applies all hardening rules, starts watchdog daemon,"
-    echo -e "                   enables systemd services, and sets up cron re-checks."
+    echo -e "                   and enables systemd services."
     echo ""
     echo -e "    ${CYAN}harden${NC}         Apply hardening only (no persistence)"
     echo -e "                   Runs all hardening functions without installing"
-    echo -e "                   systemd services or cron jobs."
+    echo -e "                   systemd services."
     echo ""
     echo -e "    ${CYAN}watch${NC}          Start real-time watchdog (foreground)"
     echo -e "                   Runs the monitoring daemon in the foreground."
@@ -94,9 +99,7 @@ show_help() {
     echo -e "                   Displays: services, firewall, kernel modules,"
     echo -e "                   listening ports, and recent alerts."
     echo ""
-    echo -e "    ${CYAN}update${NC}         Re-apply hardening (after apt upgrade)"
-    echo -e "                   Re-runs all hardening functions and updates"
-    echo -e "                   the integrity baseline."
+    echo -e "    ${CYAN}update${NC}         Re-apply hardening while retaining integrity baselines"
     echo ""
     echo -e "    ${CYAN}remove${NC}         Remove all Sentry protections"
     echo -e "                   Stops services, removes rules, re-enables"
@@ -115,22 +118,19 @@ show_help() {
     echo -e "  ${BOLD}OPTIONS:${NC}"
     echo -e "    ${MAGENTA}--help${NC}         Show help for a specific command"
     echo -e "    ${MAGENTA}--version${NC}      Show version"
-    echo -e "    ${MAGENTA}--force${NC}        Skip confirmation prompts"
-    echo -e "    ${MAGENTA}--quiet${NC}        Suppress non-essential output"
     echo ""
     echo -e "  ${BOLD}CONFIGURATION:${NC}"
     echo -e "    Edit ${DIM}${SENTRY_CONFIG}${NC} to customize:"
     echo -e "      • ${CYAN}ALLOWED_PORTS${NC}    — Comma-separated inbound ports to allow"
-    echo -e "      • ${CYAN}ALLOWED_IPS${NC}      — Newline-separated outbound IPs to allow"
     echo -e "      • ${CYAN}WATCHDOG_INTERVAL${NC} — Polling interval in seconds"
     echo -e "      • Toggle individual hardening/watchdog features on/off"
     echo ""
     echo -e "  ${BOLD}EXAMPLES:${NC}"
     echo -e "    ${DIM}# Full install with SSH allowed${NC}"
-    echo -e "    ${GREEN}ALLOWED_PORTS=\"22\" sudo sentry install${NC}"
+    echo -e "    ${GREEN}Set ALLOWED_PORTS=\"22\" in sentry.conf before install${NC}"
     echo ""
     echo -e "    ${DIM}# Allow SSH and HTTPS, then install${NC}"
-    echo -e "    ${GREEN}ALLOWED_PORTS=\"22,443\" sudo sentry install${NC}"
+    echo -e "    ${GREEN}Set ALLOWED_PORTS=\"22,443\" in sentry.conf before install${NC}"
     echo ""
     echo -e "    ${DIM}# Check status${NC}"
     echo -e "    ${GREEN}sudo sentry status${NC}"
@@ -152,7 +152,7 @@ show_version() {
     echo -e "${DIM}Linux Hardening & Real-Time Monitoring Suite${NC}"
     echo -e "Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake"
     echo -e "License: MIT"
-    echo -e "Compatibility: Debian, Ubuntu, Kali, Parrot OS, Mint"
+    echo -e "Development preview for systemd-based Debian systems"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -184,7 +184,7 @@ _sentry_completions() {
     local cur="${COMP_WORDS[COMP_CWORD]}"
     case "$cur" in
         -*)
-            COMPREPLY=($(compgen -W "--help --version --force --quiet" -- "$cur"))
+            COMPREPLY=($(compgen -W "--help --version" -- "$cur"))
             ;;
         *)
             _sentry_commands
@@ -230,6 +230,10 @@ detect_distro() {
 
 sentry_install() {
     check_root
+    if [[ "$SCRIPT_DIR" == "$SENTRY_DIR" ]]; then
+        err "Run install from a Sentry checkout."
+        return 1
+    fi
 
     echo ""
     header "╔══════════════════════════════════════════════════════════════╗"
@@ -243,16 +247,15 @@ sentry_install() {
 
     # Create directory structure
     mkdir -p "$SENTRY_DIR" "${SENTRY_LIB}" "${SENTRY_DIR}/systemd"
-    mkdir -p "$SENTRY_BASELINE"
+    install -d -m 0700 "$SENTRY_BASELINE"
 
     # Copy all components
-    local SCRIPT_DIR
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
     cp "${SCRIPT_DIR}/lib/hardening.sh" "${SENTRY_LIB}/hardening.sh"
     cp "${SCRIPT_DIR}/lib/watchdog.sh" "${SENTRY_LIB}/watchdog.sh"
     cp "${SCRIPT_DIR}/lib/notify.sh" "${SENTRY_LIB}/notify.sh"
-    cp "${SCRIPT_DIR}/config/sentry.conf" "${SENTRY_CONFIG}"
+    if [[ ! -e "$SENTRY_CONFIG" ]]; then
+        install -m 0600 "${SCRIPT_DIR}/config/sentry.conf" "$SENTRY_CONFIG"
+    fi
 
     # Copy this script itself
     cp "${SCRIPT_DIR}/sentry.sh" "${SENTRY_DIR}/sentry.sh"
@@ -267,24 +270,15 @@ sentry_install() {
     # Apply hardening
     echo ""
     log "Applying system hardening..."
-    source "${SENTRY_LIB}/hardening.sh"
     apply_all_hardening
 
     # Create initial baseline
     log "Creating security baseline..."
-    source "${SENTRY_LIB}/watchdog.sh"
-    create_baseline
+    ensure_baseline
 
-    # Enable and start watchdog
-    systemctl daemon-reload
-    systemctl enable sentry-watchdog.service
-    systemctl start sentry-watchdog.service
-
-    # Enable hardening service
-    systemctl enable sentry-hardening.service
-
-    # Setup cron for periodic re-check
-    setup_cron
+    systemctl enable sentry-hardening.service sentry-watchdog.service
+    systemctl restart sentry-watchdog.service
+    systemctl is-active --quiet sentry-watchdog.service
 
     # Install bash completion
     install_completion
@@ -296,7 +290,6 @@ sentry_install() {
     echo ""
     log "  Hardening:     ACTIVE"
     log "  Watchdog:      RUNNING (systemd service)"
-    log "  Cron:          Every 15 minutes"
     log "  Completion:    bash auto-completion installed"
     log "  Logs:          ${SENTRY_LOG}"
     log "  Alerts:        ${SENTRY_ALERT_LOG}"
@@ -313,24 +306,12 @@ sentry_install() {
 }
 
 install_systemd_services() {
-    local SCRIPT_DIR
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
     cp "${SCRIPT_DIR}/systemd/sentry-hardening.service" /etc/systemd/system/
     cp "${SCRIPT_DIR}/systemd/sentry-watchdog.service" /etc/systemd/system/
     cp "${SCRIPT_DIR}/systemd/sentry-iptables-restore.service" /etc/systemd/system/
 
     systemctl daemon-reload
     log "Systemd services installed"
-}
-
-setup_cron() {
-    cat > /etc/cron.d/sentry << EOF
-# Sentry hardening re-check every 15 minutes
-*/15 * * * * root ${SENTRY_DIR}/sentry.sh update >/dev/null 2>&1
-EOF
-    chmod 644 /etc/cron.d/sentry
-    log "Cron job installed (15-minute re-check)"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -365,7 +346,9 @@ sentry_status() {
 
     # Hardened services
     header "── Hardened Services ───────────────────────────────────────"
-    for svc in bluetooth ModemManager avahi-daemon cups-browsed smbd nmbd samba udisks2 hostapd; do
+    log "  Bluetooth hardening: ${HARDEN_BLUETOOTH:-yes}"
+    for svc in bluetooth avahi-daemon cups-browsed smbd nmbd samba udisks2 hostapd; do
+        [[ "$svc" != bluetooth || "${HARDEN_BLUETOOTH:-yes}" == yes ]] || continue
         local status
         status=$(systemctl is-active "$svc" 2>/dev/null || echo "inactive")
         if [[ "$status" == "inactive" || "$status" == "unknown" ]]; then
@@ -396,6 +379,7 @@ sentry_status() {
     # Kernel modules
     header "── Kernel Modules ──────────────────────────────────────────"
     for mod in bluetooth btusb bnep rfcomm; do
+        [[ "${HARDEN_BLUETOOTH:-yes}" == yes ]] || break
         if lsmod 2>/dev/null | grep -q "^${mod}"; then
             warn "  ${mod}: ${RED}LOADED ✗${NC}"
         else
@@ -430,11 +414,8 @@ sentry_status() {
 sentry_update() {
     check_root
     log "Re-applying Sentry hardening..."
-    source "${SENTRY_LIB}/hardening.sh"
     apply_all_hardening
-    source "${SENTRY_LIB}/watchdog.sh"
-    create_baseline
-    log "Update complete"
+    log "Update complete. Integrity baselines retained."
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -502,7 +483,6 @@ sentry_remove() {
 # ═══════════════════════════════════════════════════════════════════════════
 
 sentry_test() {
-    source "${SENTRY_LIB}/notify.sh" 2>/dev/null || source /opt/sentry/lib/notify.sh
     notify_test
 }
 
@@ -512,7 +492,6 @@ sentry_test() {
 
 sentry_baseline() {
     check_root
-    source "${SENTRY_LIB}/watchdog.sh"
     create_baseline
     log "Baseline recreated"
 }
@@ -523,8 +502,8 @@ sentry_baseline() {
 
 case "${1:-}" in
     install)    sentry_install ;;
-    harden)     check_root; source "${SENTRY_LIB}/hardening.sh"; apply_all_hardening ;;
-    watch)      check_root; source "${SENTRY_LIB}/watchdog.sh"; watchdog_loop ;;
+    harden)     check_root; apply_all_hardening ;;
+    watch)      check_root; watchdog_loop ;;
     status)     sentry_status ;;
     update)     sentry_update ;;
     remove)     sentry_remove ;;

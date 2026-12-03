@@ -2,10 +2,9 @@
 # SENTRY — Real-Time Watchdog Library v2.0
 # Monitors: suspicious PIDs, new binds, service tampering,
 #           kernel modules, iptables, binary integrity,
-#           APT live downloads, USB devices, outbound connections
+#           APT and systemd configuration, USB devices, outbound connections
 #
 # Throttling: prevents DoS from rapid trigger loops
-# cgroups: freezes processes that refuse to die
 
 # ═══════════════════════════════════════════════════════════════════════════
 # CONFIGURATION
@@ -31,22 +30,6 @@ CRITICAL_BINS=(
     "/usr/bin/wget" "/usr/bin/curl"
 )
 
-# APT download monitoring — known-good Debian/Ubuntu/Kali/Parrot repos
-# Anything NOT matching these patterns is suspicious
-APT_TRUSTED_REPO_PATTERNS=(
-    "deb.debian.org"
-    "security.debian.org"
-    "archive.ubuntu.com"
-    "security.ubuntu.com"
-    "kali.org"
-    "http.kali.org"
-    "deb.parrot.sh"
-    "archive.parrotsec.org"
-    "ftp.sjtu.edu.cn"        # common mirror
-    "mirrors.edge.kernel.org"
-    "launchpad.net"
-)
-
 # Throttling: max alerts per trigger type per minute
 # Prevents CPU exhaustion from rapid-fire loops
 MAX_ALERTS_PER_MINUTE=10
@@ -56,14 +39,11 @@ ALERT_COOLDOWN_SECONDS=60
 WATCHDOG_INTERVAL=10
 
 # State files
-WATCHDOG_STATE="${SENTRY_BASELINE}/watchdog-state"
 WATCHDOG_PIDS="${SENTRY_BASELINE}/known_pids"
 WATCHDOG_PORTS="${SENTRY_BASELINE}/known_ports"
 WATCHDOG_MODULES="${SENTRY_BASELINE}/known_modules"
-WATCHDOG_IPTABLES="${SENTRY_BASELINE}/iptables_hash"
+WATCHDOG_IPTABLES="${SENTRY_BASELINE}/iptables_rules_sha256"
 WATCHDOG_BINS="${SENTRY_BASELINE}/bin_hashes"
-WATCHDOG_APT_DL="${SENTRY_BASELINE}/apt_downloads"
-WATCHDOG_ALERT_LOG="${SENTRY_BASELINE}/alert_throttle"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # THROTTLING — Prevent alert/DoS loops
@@ -77,72 +57,27 @@ throttled_alert() {
     local now
     now=$(date +%s)
 
-    # Clean old entries (older than cooldown)
-    local cleaned=()
+    # Count this alert type and discard expired entries.
+    local count=0 sequence=0 key
     for key in "${!ALERT_TIMESTAMPS[@]}"; do
-        local ts="${ALERT_TIMESTAMPS[$key]}"
-        if (( now - ts < ALERT_COOLDOWN_SECONDS )); then
-            cleaned+=("$key")
-        fi
-    done
-
-    # Count alerts of this type in the last minute
-    local count=0
-    for key in "${!ALERT_TIMESTAMPS[@]}"; do
-        if [[ "$key" == "${alert_type}"* ]]; then
-            local ts="${ALERT_TIMESTAMPS[$key]}"
-            if (( now - ts < 60 )); then
-                (( count++ ))
-            fi
+        if (( now - ALERT_TIMESTAMPS[$key] >= ALERT_COOLDOWN_SECONDS )); then
+            unset 'ALERT_TIMESTAMPS[$key]'
+        elif [[ "$key" == "${alert_type}:"* ]]; then
+            (( ++count ))
         fi
     done
 
     if (( count >= MAX_ALERTS_PER_MINUTE )); then
-        # Suppress but log
-        echo "$(date -Iseconds) [THROTTLED] ${alert_type}: ${message}" >> "$WATCHDOG_ALERT_LOG"
-        return 1
+        return 0
     fi
+    while [[ -v ALERT_TIMESTAMPS["${alert_type}:${now}:${sequence}"] ]]; do
+        (( ++sequence ))
+    done
 
-    # Record and fire
-    ALERT_TIMESTAMPS["${alert_type}_${now}"]=$now
+    # Record and fire.
+    ALERT_TIMESTAMPS["${alert_type}:${now}:${sequence}"]=$now
     scream_alert "$alert_type" "$message"
     return 0
-}
-
-# ═══════════════════════════════════════════════════════════════════════════
-# CGROUPS — Freeze processes that refuse to die
-# ═══════════════════════════════════════════════════════════════════════════
-
-freeze_process() {
-    local pid="$1"
-    local reason="${2:-unknown}"
-
-    # Try SIGTERM first
-    kill -TERM "$pid" 2>/dev/null || true
-    sleep 2
-
-    # Check if still alive
-    if kill -0 "$pid" 2>/dev/null; then
-        # Try SIGKILL
-        kill -9 "$pid" 2>/dev/null || true
-        sleep 1
-
-        if kill -0 "$pid" 2>/dev/null; then
-            # Process refuses to die — freeze via cgroup
-            local freeze_dir="/sys/fs/cgroup/sentry-freeze"
-            mkdir -p "$freeze_dir" 2>/dev/null || true
-
-            if [[ -f "$freeze_dir/cgroup.procs" ]]; then
-                echo "$pid" > "$freeze_dir/cgroup.procs" 2>/dev/null || true
-                echo 1 > "$freeze_dir/freezer.state" 2>/dev/null || true
-                log "  ❄ Process ${pid} FROZEN via cgroup (reason: ${reason})"
-            else
-                # Fallback: use /proc to freeze
-                echo "F" > "/proc/$pid/freezer" 2>/dev/null || true
-                log "  ❄ Process ${pid} frozen via /proc (reason: ${reason})"
-            fi
-        fi
-    fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -151,197 +86,112 @@ freeze_process() {
 
 create_baseline() {
     log "Creating security baseline..."
-    mkdir -p "$WATCHDOG_ALERT_LOG" 2>/dev/null || true
+    install -d -m 0700 "$SENTRY_BASELINE"
 
     ps -eo pid,comm,args 2>/dev/null > "$WATCHDOG_PIDS"
     ss -tlnp 2>/dev/null > "$WATCHDOG_PORTS"
     lsmod 2>/dev/null > "$WATCHDOG_MODULES"
-    iptables-save 2>/dev/null | md5sum > "$WATCHDOG_IPTABLES"
+    if [[ "${WATCH_IPTABLES:-yes}" == yes ]]; then snapshot_integrity iptables; fi
 
     > "$WATCHDOG_BINS"
     for bin in "${CRITICAL_BINS[@]}"; do
         [[ -f "$bin" ]] && md5sum "$bin" >> "$WATCHDOG_BINS"
     done
 
-    ss -tnp 2>/dev/null | grep ESTAB | awk '{print $5}' | cut -d: -f1 | sort -u > "${SENTRY_BASELINE}/known_ips"
+    ss -tnp 2>/dev/null | awk '$1 == "ESTAB" {print $5}' | cut -d: -f1 | sort -u > "${SENTRY_BASELINE}/known_ips"
     systemctl list-units --type=service --all 2>/dev/null > "${SENTRY_BASELINE}/systemd_units"
     lsusb 2>/dev/null > "${SENTRY_BASELINE}/usb_devices"
 
-    # APT baseline: snapshot current repo list and partials dir
-    find /var/lib/apt/lists -type f -name "*.list" 2>/dev/null | sort > "${SENTRY_BASELINE}/apt_repo_files"
-    find /var/cache/apt/archives/partial -type f 2>/dev/null | sort > "${SENTRY_BASELINE}/apt_partial_baseline"
+    if [[ "${WATCH_APT:-yes}" == yes && -d /etc/apt ]]; then
+        snapshot_integrity apt
+    fi
+    if [[ "${WATCH_SYSTEMD:-yes}" == yes ]]; then
+        snapshot_integrity systemd
+    fi
 
     log "  ✓ Baseline created"
 }
 
-# ═══════════════════════════════════════════════════════════════════════════
-# CHECK: APT LIVE DOWNLOAD MONITORING
-# Watches /var/cache/apt/archives/partial for active downloads
-# Verifies download sources against trusted repo patterns
-# ═══════════════════════════════════════════════════════════════════════════
-
-check_apt_downloads() {
-        check_systemd_injection
-    # Check for active apt/dpkg processes
-    local apt_pids
-    apt_pids=$(pgrep -f "apt|apt-get|dpkg" 2>/dev/null || true)
-
-    if [[ -z "$apt_pids" ]]; then
-        return
+ensure_baseline() {
+    if [[ ! -f "$WATCHDOG_BINS" ]]; then
+        create_baseline
     fi
+}
 
-    # Check for new files in the partial download directory
-    local current_partials
-    current_partials=$(find /var/cache/apt/archives/partial -type f 2>/dev/null | sort)
-    local baseline_partials
-    baseline_partials=$(cat "${SENTRY_BASELINE}/apt_partial_baseline" 2>/dev/null)
-
-    if [[ "$current_partials" != "$baseline_partials" ]]; then
-        # New downloads detected — verify the source
-        local new_downloads
-        new_downloads=$(comm -13 <(echo "$baseline_partials") <(echo "$current_partials"))
-
-        if [[ -n "$new_downloads" ]]; then
-            # Check what repos apt is configured to use
-            local apt_sources
-            apt_sources=$(grep -rh "^deb" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null || true)
-
-            # Verify each active download source
-            local suspicious=0
-            local details=""
-
-            while IFS= read -r line; do
-                [[ -z "$line" ]] && continue
-                local file
-                file=$(basename "$line" 2>/dev/null)
-
-                # Check if this download matches any known repo
-                local matched=0
-                for pattern in "${APT_TRUSTED_REPO_PATTERNS[@]}"; do
-                    if echo "$apt_sources" | grep -q "$pattern" 2>/dev/null; then
-                        matched=1
-                        break
-                    fi
-                done
-
-                if [[ "$matched" -eq 0 ]]; then
-                    suspicious=1
-                    details="${details}  Untrusted download: ${file}\n"
-                fi
-            done <<< "$new_downloads"
-
-            if [[ "$suspicious" -eq 1 ]]; then
-                throttled_alert "APT UNTRUSTED DOWNLOAD" \
-                    "Package download from untrusted source detected:\n${details}\nActive APT PIDs: ${apt_pids}"
+integrity_manifest() (
+    set -o pipefail
+    shopt -s nullglob
+    local path
+    case "$1" in
+        iptables)
+            iptables-save | sed '/^#/d' | sha256sum
+            ;;
+        apt)
+            local apt_dir="${2:-/etc/apt}"
+            for path in "$apt_dir/sources.list" "$apt_dir/auth.conf" \
+                "$apt_dir"/sources.list.d/*.list "$apt_dir"/sources.list.d/*.sources \
+                "$apt_dir"/auth.conf.d/*.conf; do
+                [[ -f "$path" ]] || continue
+                sha256sum -- "$path" || return 1
+            done
+            ;;
+        systemd)
+            shift
+            if (( $# == 0 )); then
+                set -- /etc/systemd/system /run/systemd/system /usr/lib/systemd/system
             fi
-        fi
+            local dirs=()
+            for path in "$@"; do
+                [[ -d "$path" ]] && dirs+=("$path")
+            done
+            (( ${#dirs[@]} > 0 )) || return 0
+            find "${dirs[@]}" \( -type f -o -xtype f \) \
+                \( -name '*.service' -o -path '*.service.d/*.conf' \) -print0 |
+                LC_ALL=C sort -zu | xargs -0 -r sha256sum --
+            ;;
+        *) return 2 ;;
+    esac
+)
 
-        # Update baseline
-        echo "$current_partials" > "${SENTRY_BASELINE}/apt_partial_baseline"
+snapshot_integrity() {
+    local kind="$1"
+    local baseline="$SENTRY_BASELINE/${kind}_integrity"
+    if [[ "$kind" == iptables ]]; then baseline="$WATCHDOG_IPTABLES"; fi
+    local temporary
+    temporary=$(mktemp "$SENTRY_BASELINE/.${kind}.XXXXXX") || return 1
+    if integrity_manifest "$@" > "$temporary"; then
+        mv -f -- "$temporary" "$baseline"
+    else
+        rm -f -- "$temporary"
+        return 1
     fi
+}
 
-    # Check for new .list files in sources.list.d (repo injection)
-    local current_repo_files
-    current_repo_files=$(find /var/lib/apt/lists -type f -name "*.list" 2>/dev/null | sort)
-    local baseline_repo_files
-    baseline_repo_files=$(cat "${SENTRY_BASELINE}/apt_repo_files" 2>/dev/null)
-
-    if [[ "$current_repo_files" != "$baseline_repo_files" ]]; then
-        local new_repos
-        new_repos=$(comm -13 <(echo "$baseline_repo_files") <(echo "$current_repo_files"))
-
-        if [[ -n "$new_repos" ]]; then
-            # New repo files appeared — check if they're trusted
-            local untrusted_repos=""
-            while IFS= read -r repo_file; do
-                [[ -z "$repo_file" ]] && continue
-                local repo_content
-                repo_content=$(cat "$repo_file" 2>/dev/null || true)
-
-                local trusted=0
-                for pattern in "${APT_TRUSTED_REPO_PATTERNS[@]}"; do
-                    if echo "$repo_content" | grep -q "$pattern" 2>/dev/null; then
-                        trusted=1
-                        break
-                    fi
-                done
-
-                if [[ "$trusted" -eq 0 ]]; then
-                    untrusted_repos="${untrusted_repos}  ${repo_file}: ${repo_content}\n"
-                fi
-            done <<< "$new_repos"
-
-            if [[ -n "$untrusted_repos" ]]; then
-                throttled_alert "APT REPO INJECTION" \
-                    "New APT repository from untrusted source:\n${untrusted_repos}"
-            fi
+check_integrity() {
+    local kind="$1"
+    local baseline="$SENTRY_BASELINE/${kind}_integrity"
+    if [[ "$kind" == iptables ]]; then baseline="$WATCHDOG_IPTABLES"; fi
+    local current
+    if [[ ! -f "$baseline" ]]; then
+        if snapshot_integrity "$@"; then
+            log "Initialized ${kind} integrity baseline from current files."
+        else
+            throttled_alert "INTEGRITY CHECK FAILED" "Could not record ${kind} files."
         fi
-
-        echo "$current_repo_files" > "${SENTRY_BASELINE}/apt_repo_files"
+        return 0
     fi
-
-    # Monitor apt auth.conf.d for credential injection
-    if [[ -d /etc/apt/auth.conf.d ]]; then
-        local current_auth
-        current_auth=$(find /etc/apt/auth.conf.d -type f 2>/dev/null | sort)
-        local baseline_auth
-        baseline_auth=$(cat "${SENTRY_BASELINE}/apt_auth_files" 2>/dev/null || echo "")
-
-        if [[ "$current_auth" != "$baseline_auth" ]]; then
-            local new_auth
-            new_auth=$(comm -13 <(echo "$baseline_auth") <(echo "$current_auth") 2>/dev/null)
-            if [[ -n "$new_auth" ]]; then
-                throttled_alert "APT AUTH INJECTION" \
-                    "New APT authentication credentials detected:\n${new_auth}"
-            fi
-            echo "$current_auth" > "${SENTRY_BASELINE}/apt_auth_files"
-        fi
+    if ! current=$(integrity_manifest "$@"); then
+        throttled_alert "INTEGRITY CHECK FAILED" "Could not read all ${kind} files."
+        return 0
+    fi
+    if [[ "$current" != "$(cat -- "$baseline")" ]]; then
+        throttled_alert "${kind^^} CONFIGURATION CHANGED" \
+            "Files were added, removed or modified since the approved baseline."
     fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
 
-# ═══════════════════════════════════════════════════════════════════════════
-# CHECK: Systemd service injection (MITM/supply chain attack detector)
-# Watches for new .service files — especially after APT activity
-# Catches: DNS poison → MITM → malicious package → systemd backdoor
-# ═══════════════════════════════════════════════════════════════════════════
-
-check_systemd_injection() {
-    local current_services
-    current_services=$(find /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system 
-        -name "*.service" -newer "${SENTRY_BASELINE}/.last_systemd_check" 2>/dev/null | sort)
-
-    touch "${SENTRY_BASELINE}/.last_systemd_check"
-
-    if [[ -n "$current_services" ]]; then
-        local details=""
-        while IFS= read -r svc; do
-            [[ -z "$svc" ]] && continue
-            local svc_name
-            svc_name=$(basename "$svc")
-            local exec_line
-            exec_line=$(grep -i "^Exec" "$svc" 2>/dev/null || echo "")
-            details="${details}  ${svc_name}  Path: ${svc}  Exec: ${exec_line}
-"
-        done <<< "$current_services"
-
-        if [[ -n "$details" ]]; then
-            local recent_apt
-            recent_apt=$(grep "status installed|status upgraded" /var/log/dpkg.log 2>/dev/null | tail -3)
-            if [[ -n "$recent_apt" ]]; then
-                throttled_alert "SYSTEMD SERVICE INJECTED (post-APT)" 
-                    "New systemd service after APT:
-${details}
-Recent dpkg: ${recent_apt}"
-            else
-                throttled_alert "SYSTEMD SERVICE INJECTED" 
-                    "New systemd service WITHOUT APT:
-${details}"
-            fi
-        fi
-    fi
-}
 # CHECK: Suspicious process execution
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -352,10 +202,10 @@ check_suspicious_processes() {
         [[ "$pid" =~ ^[0-9]+$ ]] || continue
 
         local exe
-        exe=$(readlink -f "$pid_dir/exe" 2>/dev/null) || continue
+        exe=$(readlink "$pid_dir/exe" 2>/dev/null) || continue
 
         for path in "${SUSPICIOUS_PATHS[@]}"; do
-            if [[ "$exe" == "$path"* ]]; then
+            if [[ "$exe" == "$path/"* ]]; then
                 local comm
                 comm=$(ps -p "$pid" -o comm= 2>/dev/null || echo "unknown")
 
@@ -371,11 +221,18 @@ check_suspicious_processes() {
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
-# CHECK: Hardened services (with cgroup freeze fallback)
+# CHECK: Hardened services
 # ═══════════════════════════════════════════════════════════════════════════
 
 check_hardened_services() {
+    local svc
     for svc in "${HARDENED_SERVICES[@]}"; do
+        case "$svc" in
+            bluetooth) [[ "${HARDEN_BLUETOOTH:-yes}" == yes ]] || continue ;;
+            hostapd) [[ "${HARDEN_HOSTAPD:-yes}" == yes ]] || continue ;;
+            ipp-usb) [[ "${HARDEN_USB:-yes}" == yes || "${HARDEN_DISCOVERY:-yes}" == yes ]] || continue ;;
+            *) [[ "${HARDEN_DISCOVERY:-yes}" == yes ]] || continue ;;
+        esac
         local status
         status=$(systemctl is-active "$svc" 2>/dev/null || echo "inactive")
 
@@ -385,15 +242,6 @@ check_hardened_services() {
 
             systemctl stop "$svc" 2>/dev/null || true
             systemctl mask "$svc" 2>/dev/null || true
-
-            # Find and freeze any remaining processes
-            local svc_pids
-            svc_pids=$(pgrep -f "$svc" 2>/dev/null || true)
-            if [[ -n "$svc_pids" ]]; then
-                while IFS= read -r pid; do
-                    [[ -n "$pid" ]] && freeze_process "$pid" "hardened service ${svc}"
-                done <<< "$svc_pids"
-            fi
         fi
     done
 }
@@ -404,7 +252,7 @@ check_hardened_services() {
 
 check_new_ports() {
     local current_hash
-    current_hash=$(ss -tlnp 2>/dev/null | md5sum | awk '{print $1}')
+    current_hash=$(ss -tlnp 2>/dev/null | md5sum | awk '{print $1}') || return 0
     local baseline_hash
     baseline_hash=$(cat "$WATCHDOG_PORTS" 2>/dev/null | md5sum | awk '{print $1}')
 
@@ -429,8 +277,14 @@ check_new_ports() {
 # ═══════════════════════════════════════════════════════════════════════════
 
 check_kernel_modules() {
+    local mod
     for mod in "${BLACKLISTED_MODULES[@]}"; do
-        if lsmod 2>/dev/null | grep -q "^${mod}"; then
+        if [[ "$mod" == usb_storage ]]; then
+            [[ "${HARDEN_USB:-yes}" == yes ]] || continue
+        else
+            [[ "${HARDEN_BLUETOOTH:-yes}" == yes ]] || continue
+        fi
+        if [[ -d "/sys/module/$mod" ]]; then
             throttled_alert "BLACKLISTED KERNEL MODULE" \
                 "Module '${mod}' loaded! Removing..."
             rmmod "$mod" 2>/dev/null || true
@@ -441,21 +295,6 @@ check_kernel_modules() {
 # ═══════════════════════════════════════════════════════════════════════════
 # CHECK: IPTables integrity
 # ═══════════════════════════════════════════════════════════════════════════
-
-check_iptables() {
-    local current_hash
-    current_hash=$(iptables-save 2>/dev/null | md5sum | awk '{print $1}')
-    local baseline_hash
-    baseline_hash=$(cat "$WATCHDOG_IPTABLES" 2>/dev/null | awk '{print $1}')
-
-    if [[ -n "$baseline_hash" && "$current_hash" != "$baseline_hash" ]]; then
-        throttled_alert "IPTABLES CHANGED" \
-            "Firewall rules modified! Re-applying..."
-        source "${SENTRY_LIB}/hardening.sh"
-        harden_firewall
-        iptables-save 2>/dev/null | md5sum > "$WATCHDOG_IPTABLES"
-    fi
-}
 
 # ═══════════════════════════════════════════════════════════════════════════
 # CHECK: Binary integrity
@@ -470,7 +309,7 @@ check_binary_integrity() {
             local new_hash
             new_hash=$(md5sum "$bin" 2>/dev/null | awk '{print $1}')
             local baseline_hash
-            baseline_hash=$(grep " ${bin}$" "$WATCHDOG_BINS" 2>/dev/null | awk '{print $1}')
+            baseline_hash=$(awk -v file="$bin" '$2 == file {print $1}' "$WATCHDOG_BINS")
 
             if [[ -n "$baseline_hash" && "$new_hash" != "$baseline_hash" ]]; then
                 changes="${changes}  ${bin}: hash changed\n"
@@ -480,15 +319,8 @@ check_binary_integrity() {
     done
 
     if [[ "$changed" -eq 1 ]]; then
-        local recent_dpkg
-        recent_dpkg=$(grep "status installed\|status upgraded" /var/log/dpkg.log 2>/dev/null | tail -5)
-        if [[ -n "$recent_dpkg" ]]; then
-            notify_warn "Binaries changed (system update). Updating baseline."
-            create_baseline
-        else
-            throttled_alert "BINARY TAMPERING" \
-                "Critical binaries modified outside package manager:\n${changes}"
-        fi
+        throttled_alert "BINARY INTEGRITY CHANGED" \
+            "Critical binaries differ from the approved baseline:\n${changes}"
     fi
 }
 
@@ -498,9 +330,9 @@ check_binary_integrity() {
 
 check_outbound_connections() {
     local current_ips
-    current_ips=$(ss -tnp 2>/dev/null | grep ESTAB | awk '{print $5}' | cut -d: -f1 | sort -u)
+    current_ips=$(ss -tnp 2>/dev/null | awk '$1 == "ESTAB" {print $5}' | cut -d: -f1 | sort -u)
     local known_ips
-    known_ips=$(cat "${SENTRY_BASELINE}/known_ips" 2>/dev/null)
+    known_ips=$(cat "${SENTRY_BASELINE}/known_ips" 2>/dev/null || true)
 
     if [[ -z "$known_ips" ]]; then
         echo "$current_ips" > "${SENTRY_BASELINE}/known_ips"
@@ -518,7 +350,7 @@ check_outbound_connections() {
             local details=""
             while IFS= read -r ip; do
                 local proc
-                proc=$(ss -tnp 2>/dev/null | grep "$ip" | head -3)
+                proc=$(ss -tnp 2>/dev/null | awk -v ip="$ip" 'index($5, ip ":") == 1 && ++matches <= 3')
                 details="${details}  ${ip}: ${proc}\n"
             done <<< "$suspicious"
             throttled_alert "NEW OUTBOUND CONNECTION" \
@@ -535,7 +367,7 @@ check_outbound_connections() {
 
 check_usb_devices() {
     local current_hash
-    current_hash=$(lsusb 2>/dev/null | md5sum | awk '{print $1}')
+    current_hash=$(lsusb 2>/dev/null | md5sum | awk '{print $1}') || return 0
     local baseline_hash
     baseline_hash=$(cat "${SENTRY_BASELINE}/usb_devices" 2>/dev/null | md5sum | awk '{print $1}')
 
@@ -555,9 +387,17 @@ check_usb_devices() {
 # ═══════════════════════════════════════════════════════════════════════════
 
 watchdog_loop() {
-    if [[ ! -d "$SENTRY_BASELINE" ]]; then
-        log "No baseline found. Creating initial baseline..."
-        create_baseline
+    install -d -m 0700 "$SENTRY_BASELINE"
+    local watch_lock
+    exec {watch_lock}>"$SENTRY_BASELINE/watch.lock"
+    if ! flock -n "$watch_lock"; then
+        warn "A Sentry watchdog is already running."
+        return 1
+    fi
+    ensure_baseline
+    if ! [[ "$WATCHDOG_INTERVAL" =~ ^[1-9][0-9]*$ && "$MAX_ALERTS_PER_MINUTE" =~ ^[1-9][0-9]*$ ]]; then
+        warn "Watchdog interval and alert limit must be positive integers."
+        return 1
     fi
 
     log "══════════════════════════════════════════════════════════════"
@@ -572,33 +412,21 @@ watchdog_loop() {
     local cycle=0
 
     while true; do
-        # Every cycle: core checks
-        check_hardened_services
-        check_kernel_modules
-        check_iptables
-        check_apt_downloads
-        check_systemd_injection
+        if [[ "${WATCH_SERVICES:-yes}" == yes ]]; then check_hardened_services; fi
+        if [[ "${WATCH_MODULES:-yes}" == yes ]]; then check_kernel_modules; fi
+        if [[ "${WATCH_IPTABLES:-yes}" == yes ]]; then check_integrity iptables; fi
 
-        # Every 2 cycles
         if (( cycle % 2 == 0 )); then
-            check_suspicious_processes
-            check_new_ports
+            if [[ "${WATCH_PROCESSES:-yes}" == yes ]]; then check_suspicious_processes; fi
+            if [[ "${WATCH_PORTS:-yes}" == yes ]]; then check_new_ports; fi
         fi
 
-        # Every 6 cycles (~30s)
         if (( cycle % 6 == 0 )); then
-            check_binary_integrity
-            check_outbound_connections
-            check_usb_devices
-        fi
-
-        # Every 720 cycles (~1 hour): re-apply + rebaseline
-        if (( cycle % 720 == 0 && cycle > 0 )); then
-            notify_info "Periodic hardening re-check..."
-            source "${SENTRY_LIB}/hardening.sh"
-            apply_all_hardening
-            create_baseline
-            cycle=0
+            if [[ "${WATCH_BINS:-yes}" == yes ]]; then check_binary_integrity; fi
+            if [[ "${WATCH_OUTBOUND:-yes}" == yes ]]; then check_outbound_connections; fi
+            if [[ "${WATCH_USB:-yes}" == yes ]]; then check_usb_devices; fi
+            if [[ "${WATCH_APT:-yes}" == yes && -d /etc/apt ]]; then check_integrity apt; fi
+            if [[ "${WATCH_SYSTEMD:-yes}" == yes ]]; then check_integrity systemd; fi
         fi
 
         sleep "$WATCHDOG_INTERVAL"
