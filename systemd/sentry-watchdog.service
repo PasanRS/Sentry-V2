@@ -1,6 +1,6 @@
 [Unit]
 Description=Sentry Real-Time Security Watchdog
-After=sentry-hardening.service
+After=sentry-hardening.service sentry-firewall-restore.service
 
 [Service]
 Type=simple
@@ -13,7 +13,9 @@ StandardError=journal
 # Security hardening for the watchdog itself
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/sentry/.baseline /var/log
+ProtectHome=read-only
+ReadOnlyPaths=-/var/lib/sentry/.pre-install -/var/lib/sentry/firewall-approved.nft
+ReadWritePaths=/opt/sentry/.baseline /var/log /var/lib/sentry
 PrivateTmp=yes
 
 [Install]

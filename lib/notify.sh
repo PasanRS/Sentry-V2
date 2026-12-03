@@ -33,15 +33,15 @@ notify() {
 
     # Wall message for all logged-in users (except for INFO level)
     if [[ "${NOTIFY_WALL:-yes}" == yes && "$level" != "INFO" ]]; then
-        echo "🛡️ SENTRY ${level}: ${message}" | wall -n 2>/dev/null || true
+        echo "🛡️ SENTRY ${level}: ${message}" | timeout 3 wall -n 2>/dev/null || true
     fi
 
-    # Desktop notification (if available)
-    if [[ "${NOTIFY_DESKTOP:-yes}" == yes ]] && command -v notify-send &>/dev/null; then
-        local urgency="normal"
-        [[ "$level" == "CRITICAL" ]] && urgency="critical"
-        [[ "$level" == "ALERT" ]] && urgency="critical"
-        notify-send -u "$urgency" -t 10000 "🛡️ Sentry ${level}" "$message" 2>/dev/null || true
+    if [[ "${NOTIFY_DESKTOP:-yes}" == yes ]]; then
+        if [[ "$level" == INFO ]]; then
+            notify_desktop normal "$level" "$message"
+        else
+            notify_desktop critical "$level" "$message"
+        fi
     fi
 
     # Write to systemd journal
@@ -51,6 +51,28 @@ notify() {
     if [[ "${NOTIFY_JOURNAL:-yes}" == yes ]]; then
         logger -t "sentry" -p "daemon.${prio}" -- "$message" 2>/dev/null || true
     fi
+}
+
+notify_desktop() {
+    command -v notify-send >/dev/null || return 0
+    local urgency="$1" level="$2" message="$3" session uid name kind active
+    local runtime
+    if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        if timeout 3 notify-send -u "$urgency" -t 10000 "Sentry $level" "$message" 2>/dev/null; then return 0; fi
+    fi
+    local -A notified=()
+    while read -r session uid name _; do
+        [[ "$uid" =~ ^[0-9]+$ && "$uid" != 0 && ! -v notified[$uid] ]] || continue
+        kind=$(loginctl show-session "$session" --property=Type --value 2>/dev/null) || continue
+        active=$(loginctl show-session "$session" --property=Active --value 2>/dev/null) || continue
+        [[ "$active" == yes && ( "$kind" == x11 || "$kind" == wayland ) ]] || continue
+        runtime="/run/user/$uid"
+        [[ -S "$runtime/bus" ]] || continue
+        notified[$uid]=1
+        timeout 3 runuser -u "$name" -- env XDG_RUNTIME_DIR="$runtime" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" \
+            notify-send -u "$urgency" -t 10000 "Sentry $level" "$message" 2>/dev/null || true
+    done < <(loginctl list-sessions --no-legend 2>/dev/null)
 }
 
 # Convenience wrappers

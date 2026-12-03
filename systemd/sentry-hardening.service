@@ -1,8 +1,6 @@
 [Unit]
 Description=Sentry Security Hardening Service
-After=sysinit.target basic.target
-Before=NetworkManager.service
-Wants=
+After=network.target sentry-firewall-restore.service
 
 [Service]
 Type=oneshot

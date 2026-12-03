@@ -1,0 +1,17 @@
+[Unit]
+Description=Check Sentry boot and binary integrity before filesystem shutdown
+After=local-fs.target
+Before=sentry-watchdog.service apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
+RequiresMountsFor=/opt/sentry /var/lib/sentry /boot /boot/efi /efi
+ConditionPathExists=/opt/sentry/.baseline/protected-files.sha256
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/opt/sentry/sentry.sh integrity shutdown
+TimeoutStopSec=40
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

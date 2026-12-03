@@ -1,0 +1,11 @@
+# CVE	family	Debian 12 verified fix	Debian 13 verified fix
+CVE-2026-31431	Copy Fail	6.1.170-1	6.12.85-1
+CVE-2026-43086	IPVS	6.1.187-1	6.12.85-1
+CVE-2026-43284	Dirty Frag	6.1.170-3	6.12.86-1
+CVE-2026-43500	Dirty Frag	6.1.170-3	6.12.86-1
+CVE-2026-43503	Fragnesia	6.1.174-1	6.12.90-1
+CVE-2026-45998	Related RxRPC fix	not-affected	6.12.86-1
+CVE-2026-46000	Related RxRPC fix	unknown	6.12.88-1
+CVE-2026-46300	Fragnesia	6.1.174-1	6.12.90-1
+CVE-2026-46333	ptrace	6.1.172-1	6.12.88-1
+CVE-2026-99272	SMB client	unknown	6.12.118-1

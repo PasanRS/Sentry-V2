@@ -1,0 +1,13 @@
+[Unit]
+Description=Load Sentry's approved firewall policy
+Wants=network-pre.target
+Before=network-pre.target
+ConditionPathExists=/var/lib/sentry/firewall-approved.nft
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env nft --file /var/lib/sentry/firewall-approved.nft
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

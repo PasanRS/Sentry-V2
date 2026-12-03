@@ -11,7 +11,7 @@
 # ╠═══════════════════════════════════════════════════════════════════════════╣
 # ║  SENTRY — Linux Hardening & Real-Time Monitoring Suite                  ║
 # ║  Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake                             ║
-# ║  Version: 2.0.2  |  License: MIT                                         ║
+# ║  Version: 2.0.3  |  License: MIT                                         ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 set -euo pipefail
@@ -20,12 +20,17 @@ set -euo pipefail
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════════
 
-readonly SENTRY_VERSION="2.0.2"
+readonly SENTRY_VERSION="2.0.3"
 readonly SENTRY_NAME="Sentry"
 readonly SENTRY_DIR="/opt/sentry"
 readonly SENTRY_LIB="${SENTRY_DIR}/lib"
 readonly SENTRY_CONFIG="${SENTRY_DIR}/sentry.conf"
 readonly SENTRY_BASELINE="${SENTRY_DIR}/.baseline"
+readonly SENTRY_STATE="/var/lib/sentry"
+readonly SENTRY_ORIGINAL="${SENTRY_STATE}/.pre-install"
+readonly SENTRY_FIREWALL_APPROVED="${SENTRY_STATE}/firewall-approved.nft"
+readonly SENTRY_FIREWALL_LOCK="${SENTRY_STATE}/firewall.lock"
+readonly SENTRY_FIREWALL_PAUSED="/run/sentry/firewall-paused"
 readonly SCRIPT_DIR="$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 
 # Default log locations (overridable via sentry.conf)
@@ -35,6 +40,12 @@ SENTRY_ALERT_LOG="/var/log/sentry-alerts.log"
 # Installed entry points resolve to /opt/sentry. Checkout commands use checkout code.
 if [[ "${1:-}" != "help" && "${1:-}" != "--help" && "${1:-}" != "-h" &&
       "${1:-}" != "version" && "${1:-}" != "--version" && "${1:-}" != "-v" ]]; then
+    source "${SCRIPT_DIR}/lib/dependencies.sh"
+    source "${SCRIPT_DIR}/lib/network.sh"
+    source "${SCRIPT_DIR}/lib/bluetooth.sh"
+    source "${SCRIPT_DIR}/lib/integrity.sh"
+    source "${SCRIPT_DIR}/lib/firewall.sh"
+    source "${SCRIPT_DIR}/lib/rollback.sh"
     source "${SCRIPT_DIR}/lib/hardening.sh"
     source "${SCRIPT_DIR}/lib/watchdog.sh"
     source "${SCRIPT_DIR}/lib/notify.sh"
@@ -93,7 +104,10 @@ show_help() {
     echo ""
     echo -e "    ${CYAN}watch${NC}          Start real-time watchdog (foreground)"
     echo -e "                   Runs the monitoring daemon in the foreground."
-    echo -e "                   Press Ctrl+C to stop."
+    echo -e "                   Use watch pause and watch resume [--approve] for firewall changes."
+    echo -e "    ${CYAN}tui${NC}            Open the optional Textual interface"
+    echo -e "    ${CYAN}integrity${NC}      Check critical binaries and boot files against the saved baseline"
+    echo -e "    ${CYAN}vuln-check${NC}     Check the running kernel and local mitigations [--refresh]"
     echo ""
     echo -e "    ${CYAN}status${NC}         Show full protection status report"
     echo -e "                   Displays: services, firewall, kernel modules,"
@@ -101,9 +115,8 @@ show_help() {
     echo ""
     echo -e "    ${CYAN}update${NC}         Re-apply hardening while retaining integrity baselines"
     echo ""
-    echo -e "    ${CYAN}remove${NC}         Remove all Sentry protections"
-    echo -e "                   Stops services, removes rules, re-enables"
-    echo -e "                   hardened services. ${RED}Irreversible.${NC}"
+    echo -e "    ${CYAN}remove${NC}         Uninstall Sentry with optional settings restoration"
+    echo -e "                   Choose whether to restore settings from the first install."
     echo ""
     echo -e "    ${CYAN}test${NC}           Test notification system"
     echo -e "                   Sends test alerts via all configured channels."
@@ -152,7 +165,7 @@ show_version() {
     echo -e "${DIM}Linux Hardening & Real-Time Monitoring Suite${NC}"
     echo -e "Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake"
     echo -e "License: MIT"
-    echo -e "Development preview for systemd-based Debian systems"
+    echo -e "Preview for systemd hosts with APT or Pacman dependency installation"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -160,6 +173,7 @@ show_version() {
 # ═══════════════════════════════════════════════════════════════════════════
 
 install_completion() {
+    install -d -m 0755 /etc/bash_completion.d
     cat > /etc/bash_completion.d/sentry << 'COMPLETION_EOF'
 #!/bin/bash
 # Sentry bash completion
@@ -171,7 +185,7 @@ _sentry_commands() {
         "watch:Start real-time watchdog (foreground)"
         "status:Show full protection status report"
         "update:Re-apply hardening (after system updates)"
-        "remove:Remove all Sentry protections"
+        "remove:Uninstall Sentry with optional settings restoration"
         "test:Test notification system"
         "baseline:Recreate the security baseline"
         "version:Show version information"
@@ -245,11 +259,27 @@ sentry_install() {
     log "Installing to: ${SENTRY_DIR}"
     echo ""
 
+    maintenance_lock
+    capture_original_state
+    ensure_network_access
+    dns_configure_initial
+    sentry_install_dependencies
+    firewall_install
+    dns_flush_cache
+
     # Create directory structure
-    mkdir -p "$SENTRY_DIR" "${SENTRY_LIB}" "${SENTRY_DIR}/systemd"
+    mkdir -p "$SENTRY_DIR" "${SENTRY_LIB}" "${SENTRY_DIR}/config"
     install -d -m 0700 "$SENTRY_BASELINE"
 
     # Copy all components
+    cp "${SCRIPT_DIR}/config/"{public-resolvers,kernel-advisories.tsv} "${SENTRY_DIR}/config/"
+    cp "${SCRIPT_DIR}/lib/"{kernel-audit,tui}.py "${SENTRY_LIB}/"
+    cp "${SCRIPT_DIR}/lib/integrity.sh" "${SENTRY_LIB}/integrity.sh"
+    cp "${SCRIPT_DIR}/lib/bluetooth.sh" "${SENTRY_LIB}/bluetooth.sh"
+    cp "${SCRIPT_DIR}/lib/network.sh" "${SENTRY_LIB}/network.sh"
+    cp "${SCRIPT_DIR}/lib/dependencies.sh" "${SENTRY_LIB}/dependencies.sh"
+    cp "${SCRIPT_DIR}/lib/firewall.sh" "${SENTRY_LIB}/firewall.sh"
+    cp "${SCRIPT_DIR}/lib/rollback.sh" "${SENTRY_LIB}/rollback.sh"
     cp "${SCRIPT_DIR}/lib/hardening.sh" "${SENTRY_LIB}/hardening.sh"
     cp "${SCRIPT_DIR}/lib/watchdog.sh" "${SENTRY_LIB}/watchdog.sh"
     cp "${SCRIPT_DIR}/lib/notify.sh" "${SENTRY_LIB}/notify.sh"
@@ -272,16 +302,19 @@ sentry_install() {
     log "Applying system hardening..."
     apply_all_hardening
 
-    # Create initial baseline
-    log "Creating security baseline..."
-    ensure_baseline
-
-    systemctl enable sentry-hardening.service sentry-watchdog.service
-    systemctl restart sentry-watchdog.service
-    systemctl is-active --quiet sentry-watchdog.service
-
-    # Install bash completion
     install_completion
+    if [[ -s "$SENTRY_FIREWALL_APPROVED" ]]; then
+        systemctl enable sentry-firewall-restore.service
+    fi
+    systemctl enable sentry-hardening.service sentry-watchdog.service sentry-integrity.service
+
+    # Record systemd state after installing and enabling Sentry's own units.
+    ensure_baseline
+    if [[ ! -f "$SENTRY_FILES_MANIFEST" || ! -f "$SENTRY_BOOT_MANIFEST" ]]; then approve_protected_files; fi
+    systemctl start sentry-integrity.service
+    systemctl restart sentry-watchdog.service
+    systemctl is-active --quiet sentry-integrity.service
+    systemctl is-active --quiet sentry-watchdog.service
 
     echo ""
     log "══════════════════════════════════════════════════════════════"
@@ -308,7 +341,8 @@ sentry_install() {
 install_systemd_services() {
     cp "${SCRIPT_DIR}/systemd/sentry-hardening.service" /etc/systemd/system/
     cp "${SCRIPT_DIR}/systemd/sentry-watchdog.service" /etc/systemd/system/
-    cp "${SCRIPT_DIR}/systemd/sentry-iptables-restore.service" /etc/systemd/system/
+    cp "${SCRIPT_DIR}/systemd/sentry-integrity.service" /etc/systemd/system/
+    cp "${SCRIPT_DIR}/systemd/sentry-firewall-restore.service" /etc/systemd/system/
 
     systemctl daemon-reload
     log "Systemd services installed"
@@ -346,9 +380,9 @@ sentry_status() {
 
     # Hardened services
     header "── Hardened Services ───────────────────────────────────────"
-    log "  Bluetooth hardening: ${HARDEN_BLUETOOTH:-yes}"
+    log "  Bluetooth policy: $(bluetooth_policy)"
     for svc in bluetooth avahi-daemon cups-browsed smbd nmbd samba udisks2 hostapd; do
-        [[ "$svc" != bluetooth || "${HARDEN_BLUETOOTH:-yes}" == yes ]] || continue
+        [[ "$svc" != bluetooth || "$(bluetooth_policy)" == block ]] || continue
         local status
         status=$(systemctl is-active "$svc" 2>/dev/null || echo "inactive")
         if [[ "$status" == "inactive" || "$status" == "unknown" ]]; then
@@ -359,27 +393,25 @@ sentry_status() {
     done
     echo ""
 
-    # Firewall
     header "── Firewall ────────────────────────────────────────────────"
-    if command -v ufw &>/dev/null; then
-        local ufw_status
-        ufw_status=$(ufw status 2>/dev/null | head -1)
-        log "  UFW: ${ufw_status}"
-    fi
-    local iptables_rules
-    iptables_rules=$(iptables -L INPUT -n 2>/dev/null | grep -c "DROP" || echo "0")
-    log "  iptables INPUT DROP rules: ${iptables_rules}"
-    if [[ -n "${ALLOWED_PORTS:-}" ]]; then
-        log "  Allowed ports: ${ALLOWED_PORTS}"
+    if [[ -f "$SENTRY_FIREWALL_PAUSED" ]]; then
+        warn "  Enforcement paused."
+    elif [[ -s "$SENTRY_FIREWALL_APPROVED" ]]; then
+        local live_rules
+        if live_rules=$(firewall_snapshot_approved) && [[ "$live_rules" == "$(<"$SENTRY_FIREWALL_APPROVED")" ]]; then
+            log "  Live firewall matches the approved ruleset."
+        else
+            warn "  Live firewall differs from the approved ruleset or could not be read."
+        fi
     else
-        log "  Allowed ports: ${YELLOW}(none — pure deny-all)${NC}"
+        log "  No approved Sentry firewall configured."
     fi
     echo ""
 
     # Kernel modules
     header "── Kernel Modules ──────────────────────────────────────────"
     for mod in bluetooth btusb bnep rfcomm; do
-        [[ "${HARDEN_BLUETOOTH:-yes}" == yes ]] || break
+        [[ "$(bluetooth_policy)" == block ]] || break
         if lsmod 2>/dev/null | grep -q "^${mod}"; then
             warn "  ${mod}: ${RED}LOADED ✗${NC}"
         else
@@ -413,6 +445,8 @@ sentry_status() {
 
 sentry_update() {
     check_root
+    maintenance_lock
+    require_original_state
     log "Re-applying Sentry hardening..."
     apply_all_hardening
     log "Update complete. Integrity baselines retained."
@@ -424,58 +458,62 @@ sentry_update() {
 
 sentry_remove() {
     check_root
+    echo "1) Uninstall Sentry and restore the original settings"
+    echo "2) Uninstall Sentry and keep the hardened settings"
+    echo "3) Cancel"
+    local choice unit path archived
+    if ! read -rp "Select [1/2/3, default 3]: " choice; then return 0; fi
+    case "$choice" in
+        1|2) ;;
+        *) echo "Cancelled."; return 0 ;;
+    esac
 
-    echo ""
-    warn "This will remove ALL Sentry protections."
-    read -rp "Are you sure? [y/N] " confirm
-    if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-        log "Aborted."
-        exit 0
+    maintenance_lock
+    if [[ "$choice" == 1 ]]; then validate_restore; fi
+    stop_sentry_unit sentry-watchdog.service
+    stop_sentry_unit sentry-hardening.service
+    if [[ "$choice" == 1 ]]; then
+        stop_sentry_unit sentry-firewall-restore.service
+        restore_original_state
+    elif [[ -s "$SENTRY_FIREWALL_APPROVED" ]]; then
+        if [[ ! -f /etc/systemd/system/sentry-firewall-restore.service ]]; then
+            install -m 0644 "$SCRIPT_DIR/systemd/sentry-firewall-restore.service" /etc/systemd/system/
+            systemctl daemon-reload
+        fi
+        systemctl enable sentry-firewall-restore.service
     fi
 
-    log "Removing Sentry..."
-
-    # Stop and disable services
-    systemctl stop sentry-watchdog.service 2>/dev/null || true
-    systemctl stop sentry-hardening.service 2>/dev/null || true
-    systemctl disable sentry-watchdog.service 2>/dev/null || true
-    systemctl disable sentry-hardening.service 2>/dev/null || true
-    systemctl disable sentry-iptables-restore.service 2>/dev/null || true
-
-    # Remove systemd unit files
-    rm -f /etc/systemd/system/sentry-hardening.service
-    rm -f /etc/systemd/system/sentry-watchdog.service
-    rm -f /etc/systemd/system/sentry-iptables-restore.service
-    systemctl daemon-reload
-
-    # Remove cron
-    rm -f /etc/cron.d/sentry
-
-    # Remove bash completion
-    rm -f /etc/bash_completion.d/sentry
-
-    # Re-enable hardened services
-    for svc in bluetooth ModemManager avahi-daemon cups-browsed smbd nmbd udisks2 hostapd; do
-        systemctl unmask "$svc" 2>/dev/null || true
-        systemctl enable "$svc" 2>/dev/null || true
+    for unit in "${SENTRY_UNITS[@]}"; do
+        if [[ "$choice" == 2 && "$unit" == sentry-firewall-restore.service &&
+              -s "$SENTRY_FIREWALL_APPROVED" ]]; then continue; fi
+        stop_sentry_unit "$unit"
+        rm -f -- "/etc/systemd/system/$unit"
     done
+    systemctl daemon-reload
+    rm -f -- /etc/cron.d/sentry /etc/bash_completion.d/sentry
+    if [[ -L /usr/local/bin/sentry && "$(readlink /usr/local/bin/sentry)" == "$SENTRY_DIR/sentry.sh" ]]; then
+        rm -f -- /usr/local/bin/sentry
+    fi
+    if [[ -d "$SENTRY_ORIGINAL" ]]; then
+        archived=$(mktemp -d "$SENTRY_STATE/.removed.XXXXXXXX")
+        mv -- "$SENTRY_ORIGINAL" "$archived/pre-install"
+        if [[ "$choice" == 1 && -f "$SENTRY_FIREWALL_APPROVED" ]]; then
+            mv -- "$SENTRY_FIREWALL_APPROVED" "$archived/last-approved.nft"
+        fi
+        log "Pre-install backup retained at $archived/pre-install"
+    fi
+    rm -f -- "$SENTRY_FIREWALL_PAUSED" "$SENTRY_STATE/dns-decision" "$SENTRY_STATE/dns-changed" "$SENTRY_STATE/restore-network-pending" \
+        "$SENTRY_STATE/restore-grub-pending"
+    for path in dependencies network bluetooth firewall integrity rollback hardening watchdog notify; do
+        rm -f -- "$SENTRY_LIB/$path.sh"
+    done
+    rm -f -- "$SENTRY_DIR/config/"{public-resolvers,kernel-advisories.tsv} "$SENTRY_LIB/"{kernel-audit,tui}.py "$SENTRY_DIR/sentry.sh"
 
-    # Remove kernel blacklists
-    rm -f /etc/modprobe.d/sentry-*.conf
-
-    # Remove sysctl configs
-    rm -f /etc/sysctl.d/99-sentry-*.conf
-
-    # Remove iptables rules
-    iptables -F 2>/dev/null || true
-    iptables -P INPUT ACCEPT 2>/dev/null || true
-    iptables -P FORWARD ACCEPT 2>/dev/null || true
-
-    # Remove files
-    rm -rf "$SENTRY_DIR"
-    rm -f /usr/local/bin/sentry
-
-    log "Sentry removed. A reboot is recommended."
+    if [[ "$choice" == 1 ]]; then
+        log "Sentry removed and managed settings restored. Boot-time changes take effect after reboot."
+    else
+        log "Sentry removed. Hardened settings were kept."
+    fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -492,8 +530,10 @@ sentry_test() {
 
 sentry_baseline() {
     check_root
+    maintenance_lock
     create_baseline
-    log "Baseline recreated"
+    approve_protected_files
+    log "Integrity baselines recreated."
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -502,9 +542,30 @@ sentry_baseline() {
 
 case "${1:-}" in
     install)    sentry_install ;;
-    harden)     check_root; apply_all_hardening ;;
-    watch)      check_root; watchdog_loop ;;
+    harden)
+        check_root
+        maintenance_lock
+        capture_original_state
+        ensure_network_access
+        dns_configure_initial
+        sentry_install_dependencies
+        firewall_install
+        dns_flush_cache
+        apply_all_hardening
+        ;;
+    watch)
+        check_root
+        case "${2:-}" in
+            "") watchdog_loop ;;
+            pause) firewall_pause ;;
+            resume) firewall_resume "${3:-}" ;;
+            *) err "Usage: sentry watch [pause | resume [--approve]]"; exit 2 ;;
+        esac
+        ;;
     status)     sentry_status ;;
+    integrity)  check_root; check_protected_files "${2:-manual}" ;;
+    vuln-check) shift; python3 "${SCRIPT_DIR}/lib/kernel-audit.py" "$@" ;;
+    tui)        check_root; python3 "${SCRIPT_DIR}/lib/tui.py" ;;
     update)     sentry_update ;;
     remove)     sentry_remove ;;
     test)       sentry_test ;;
