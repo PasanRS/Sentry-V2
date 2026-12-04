@@ -25,8 +25,8 @@ sentry_package_family() (
     read -ra relatives <<< "$ID_LIKE"
     for candidate in "$ID" "${relatives[@]}"; do
         case "$candidate" in
-            debian|ubuntu|kali|parrot|linuxmint|pop) printf 'apt\n'; return ;;
-            arch|archlinux|manjaro|endeavouros|garuda) printf 'pacman\n'; return ;;
+            debian|ubuntu|kali|parrot|linuxmint|pop|raksha) printf 'apt\n'; return ;;
+            arch|archlinux|manjaro|endeavouros|garuda|cachyos) printf 'pacman\n'; return ;;
             opensuse*|suse|sles|sled) printf 'zypper\n'; return ;;
             fedora|rhel|centos|rocky|almalinux|ol|amzn)
                 if command -v dnf >/dev/null; then printf 'dnf\n'; return; fi
@@ -62,7 +62,7 @@ sentry_package_family() (
 
 sentry_native_install_supported() {
     case "$1" in
-        apt|pacman|dnf|dnf5|yum|zypper) return 0 ;;
+        apt|pacman|dnf|dnf5|yum|zypper|apk|xbps-install) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -104,6 +104,38 @@ sentry_require_platform() {
 sentry_packages_for() {
     local family="$1" tool="$2"
     case "$family" in
+        apk)
+            case "$tool" in
+                nft) echo nftables ;;
+                ip|ss) echo iproute2 ;;
+                flock|rfkill) echo util-linux ;;
+                modprobe|lsmod|rmmod) echo kmod ;;
+                sysctl) echo procps-ng ;;
+                lsusb) echo usbutils ;;
+                notify-send) echo libnotify ;;
+                bluetoothctl) echo bluez ;;
+                usbguard) echo usbguard ;;
+                sentry-tui-dependencies) printf '%s\n' py3-rich py3-textual ;;
+                *) printf '%s\n' "$tool" ;;
+            esac
+            return
+            ;;
+        xbps-install)
+            case "$tool" in
+                nft) echo nftables ;;
+                ip|ss) echo iproute2 ;;
+                flock|rfkill) echo util-linux ;;
+                modprobe|lsmod|rmmod) echo kmod ;;
+                sysctl) echo procps-ng ;;
+                lsusb) echo usbutils ;;
+                notify-send) echo libnotify ;;
+                bluetoothctl) echo bluez ;;
+                usbguard) echo usbguard ;;
+                sentry-tui-dependencies) printf '%s\n' python3-rich python3-textual ;;
+                *) printf '%s\n' "$tool" ;;
+            esac
+            return
+            ;;
         dnf|dnf5|yum|zypper)
             case "$tool" in
                 nft) echo nftables ;;
@@ -114,6 +146,7 @@ sentry_packages_for() {
                 lsusb) echo usbutils ;;
                 notify-send) if [[ "$family" == zypper ]]; then echo libnotify-tools; else echo libnotify; fi ;;
                 bluetoothctl) echo bluez ;;
+                usbguard) echo usbguard ;;
                 sentry-tui-dependencies) printf '%s\n' 'python3dist(rich)' 'python3dist(textual) >= 2.1' ;;
                 *) printf '%s\n' "$tool" ;;
             esac
@@ -134,6 +167,7 @@ sentry_packages_for() {
         bluetoothctl) if [[ "$family" == apt ]]; then echo bluez; else printf '%s\n' bluez bluez-utils; fi ;;
         dhcpcd) if [[ "$family" == apt ]]; then echo dhcpcd-base; else echo dhcpcd; fi ;;
         ufw) echo ufw ;;
+        usbguard) echo usbguard ;;
         python3) if [[ "$family" == apt ]]; then echo python3; else echo python; fi ;;
         sentry-tui-dependencies)
             if [[ "$family" == apt ]]; then
@@ -161,6 +195,7 @@ sentry_dependency_set() {
         printf 'dconf\n'
     fi
     if [[ "${INSTALL_UFW_TOOL:-no}" == yes ]]; then printf 'ufw\n'; fi
+    if [[ "${INSTALL_USBGUARD:-no}" == yes ]]; then printf 'usbguard\n'; fi
     if [[ "${HARDEN_DHCP_FALLBACK:-yes}" == yes ]] &&
        ! command -v dhclient >/dev/null && ! command -v dhcpcd >/dev/null; then
         printf 'dhcpcd\n'
@@ -241,6 +276,12 @@ sentry_install_dependencies() {
         zypper)
             zypper --non-interactive install --dry-run --no-recommends -- "${packages[@]}" || return 1
             ;;
+        apk)
+            apk add --simulate -- "${packages[@]}" || return 1
+            ;;
+        xbps-install)
+            xbps-install -n -- "${packages[@]}" || return 1
+            ;;
     esac
     if ! read -r -p 'Install the packages shown above? [yes/no]: ' selection; then return 1; fi
     case "$selection" in yes|y|Y) ;; *) err "Dependency installation cancelled."; return 1 ;; esac
@@ -249,6 +290,8 @@ sentry_install_dependencies() {
         pacman) pacman -S --needed -- "${packages[@]}" || return 1 ;;
         dnf|dnf5|yum) "$family" install -- "${packages[@]}" || return 1 ;;
         zypper) zypper install --no-recommends -- "${packages[@]}" || return 1 ;;
+        apk) apk add -- "${packages[@]}" || return 1 ;;
+        xbps-install) xbps-install -y -- "${packages[@]}" || return 1 ;;
     esac
     hash -r
     missing=$(sentry_missing_dependencies) || return 1

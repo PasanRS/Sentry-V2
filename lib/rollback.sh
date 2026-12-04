@@ -4,14 +4,17 @@
 
 SENTRY_UNITS=(sentry-watchdog.service sentry-integrity.service sentry-hardening.service sentry-firewall-restore.service sentry-iptables-restore.service)
 MANAGED_UNITS=(NetworkManager.service ModemManager.service bluetooth.service
-    avahi-daemon.service avahi-daemon.socket cups-browsed.service ipp-usb.service
-    smbd.service nmbd.service samba.service hostapd.service udisks2.service
+    avahi-daemon.service avahi-daemon.socket cups-browsed.service cups.service cups.socket
+    ipp-usb.service smbd.service nmbd.service samba.service wsdd.service wsdd2.service
+    nfs-server.service rpcbind.service rpcbind.socket hostapd.service udisks2.service
     ufw.service nftables.service firewalld.service netfilter-persistent.service)
 MANAGED_FILES=(/etc/resolv.conf /etc/systemd/resolved.conf.d/90-sentry-dns.conf /etc/default/grub /etc/modules
     /etc/modprobe.d/sentry-bluetooth.conf /etc/modprobe.d/sentry-ipv6-blacklist.conf
-    /etc/modprobe.d/sentry-usb.conf /etc/sysctl.d/99-sentry-ipv6-disable.conf
-    /etc/sysctl.d/99-sentry-security.conf
+    /etc/modprobe.d/sentry-usb.conf /etc/modprobe.d/sentry-nfc.conf
+    /etc/modprobe.d/sentry-cve-mitigations.conf
+    /etc/sysctl.d/99-sentry-ipv6-disable.conf /etc/sysctl.d/99-sentry-security.conf
     /etc/NetworkManager/NetworkManager.conf /etc/NetworkManager/NetworkManager.conf.sentry-backup
+    /etc/NetworkManager/conf.d/99-sentry-wifi.conf
     /etc/NetworkManager/dispatcher.d/99-sentry-wifi
     /etc/xdg/kscreenlockerrc /etc/dconf/profile/user /etc/dconf/db/sentry-screen
     /etc/dconf/db/sentry-screen.d/00-lock /etc/dconf/db/sentry-screen.d/locks/00-lock)

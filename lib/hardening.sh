@@ -184,11 +184,128 @@ harden_named_service() {
 
 harden_discovery() {
     local unit
-    log "Hardening network and printer discovery services."
-    for unit in avahi-daemon.socket avahi-daemon.service cups-browsed.service \
-        ipp-usb.service smbd.service nmbd.service samba.service; do
+    log "Hardening network, printer, and proximity discovery services."
+    for unit in avahi-daemon.socket avahi-daemon.service \
+        cups-browsed.service cups.socket cups.service \
+        ipp-usb.service smbd.service nmbd.service samba.service \
+        wsdd.service wsdd2.service \
+        nfs-server.service rpcbind.socket rpcbind.service; do
         harden_named_service "$unit"
     done
+}
+
+sentry_service_toggle() {
+    local action="${1:-list}" unit="${2:-}" target="$SENTRY_CONFIG"
+    if [[ ! -f "$target" && -f "${SCRIPT_DIR}/config/sentry.conf" ]]; then
+        target="${SCRIPT_DIR}/config/sentry.conf"
+    fi
+    if [[ "$action" == list ]]; then
+        log "Currently allowed service exceptions (ALLOWED_SERVICES): ${ALLOWED_SERVICES:-none}"
+        for svc in avahi-daemon cups-browsed cups ipp-usb smbd nmbd samba wsdd wsdd2 nfs-server rpcbind hostapd udisks2; do
+            local st en
+            st=$(systemctl is-active "$svc" 2>/dev/null || echo inactive)
+            en=$(systemctl is-enabled "$svc" 2>/dev/null || echo not-found)
+            printf '  %-16s state=%-10s enabled=%s\n' "$svc" "$st" "$en"
+        done
+        return 0
+    fi
+    if [[ -z "$unit" || ! "$unit" =~ ^[A-Za-z0-9@._-]+$ ]]; then
+        err "Usage: sentry service [list | allow <unit> | block <unit>]"
+        return 2
+    fi
+    [[ -f "$target" ]] || { err "Config file not found: $target"; return 1; }
+    local -a current=() next=()
+    local item
+    IFS=, read -ra current <<< "${ALLOWED_SERVICES:-}"
+    for item in "${current[@]}"; do
+        item=${item//[[:space:]]/}
+        [[ -n "$item" && "$item" != "$unit" ]] && next+=("$item")
+    done
+    case "$action" in
+        allow)
+            next+=("$unit")
+            local joined
+            joined=$(IFS=,; echo "${next[*]}")
+            if grep -q '^ALLOWED_SERVICES=' "$target"; then
+                sed -i "s|^ALLOWED_SERVICES=.*|ALLOWED_SERVICES=\"${joined}\"|" "$target"
+            else
+                printf 'ALLOWED_SERVICES="%s"\n' "$joined" >> "$target"
+            fi
+            ALLOWED_SERVICES="$joined"
+            systemctl unmask "$unit" 2>/dev/null || true
+            systemctl enable --now "$unit" 2>/dev/null || true
+            if systemctl is-active --quiet sentry-watchdog.service 2>/dev/null; then
+                systemctl restart sentry-watchdog.service
+            fi
+            log "Allowed and enabled service '$unit' (ALLOWED_SERVICES=\"$joined\")."
+            ;;
+        block)
+            local joined
+            joined=$(IFS=,; echo "${next[*]}")
+            if grep -q '^ALLOWED_SERVICES=' "$target"; then
+                sed -i "s|^ALLOWED_SERVICES=.*|ALLOWED_SERVICES=\"${joined}\"|" "$target"
+            else
+                printf 'ALLOWED_SERVICES="%s"\n' "$joined" >> "$target"
+            fi
+            ALLOWED_SERVICES="$joined"
+            harden_named_service "$unit"
+            if systemctl is-active --quiet sentry-watchdog.service 2>/dev/null; then
+                systemctl restart sentry-watchdog.service
+            fi
+            log "Blocked and masked service '$unit' (ALLOWED_SERVICES=\"$joined\")."
+            ;;
+        *)
+            err "Usage: sentry service [list | allow <unit> | block <unit>]"
+            return 2
+            ;;
+    esac
+}
+
+harden_nfc() {
+    log "Hardening: NFC proximity kernel modules..."
+    cat > /etc/modprobe.d/sentry-nfc.conf << 'EOF'
+# Sentry: Disable NFC proximity modules
+blacklist nfc
+blacklist pn533
+blacklist pn533_usb
+blacklist pn533_i2c
+blacklist nci
+blacklist st21nfca
+install nfc /bin/false
+install pn533 /bin/false
+install nci /bin/false
+EOF
+    for mod in pn533_usb pn533_i2c pn533 st21nfca nci nfc; do
+        rmmod "$mod" 2>/dev/null || true
+    done
+    log "  ✓ NFC proximity modules blacklisted"
+}
+
+harden_cve_modules() {
+    log "Hardening: Blacklisting high-risk optional kernel modules (CVE mitigation layer)..."
+    cat > /etc/modprobe.d/sentry-cve-mitigations.conf << 'EOF'
+# Sentry: Defense-in-depth module blacklist for high-risk attack surfaces
+# (Copy Fail / Dirty Frag / Fragnesia / IPVS / RxRPC / NFS2ROOT)
+# Remove or set HARDEN_CVE_MODULES="no" if you require IPsec VPN or NFS server.
+blacklist algif_aead
+blacklist esp4
+blacklist esp6
+blacklist espintcp
+blacklist rxrpc
+blacklist ip_vs
+blacklist nfsd
+install algif_aead /bin/false
+install esp4 /bin/false
+install esp6 /bin/false
+install espintcp /bin/false
+install rxrpc /bin/false
+install ip_vs /bin/false
+install nfsd /bin/false
+EOF
+    for mod in espintcp esp4 esp6 rxrpc ip_vs algif_aead nfsd; do
+        rmmod "$mod" 2>/dev/null || true
+    done
+    log "  ✓ High-risk optional kernel modules blacklisted (note: kernel patches still required)"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -222,12 +339,11 @@ EOF
         echo "-1" > /sys/module/usbcore/parameters/autosuspend 2>/dev/null || true
     fi
 
-    # USBGuard-style: block new USB devices by default
-    # This is the nuclear option — blocks ALL new USB HID devices
-    # Comment out if you need USB keyboard/mouse
-    if [[ -d /sys/kernel/debug/usb && -w /sys/module/usbcore/parameters/authorized_default ]]; then
+    # Block newly connected unauthorized USB devices by default without cutting off
+    # devices already enumerated during boot (keyboard, security key, USB NIC).
+    if [[ -w /sys/module/usbcore/parameters/authorized_default ]]; then
         if printf '0\n' > /sys/module/usbcore/parameters/authorized_default; then
-            log "USB: new devices require manual authorization."
+            log "USB: existing devices preserved; newly attached USB devices require manual authorization."
         else
             warn "USB: could not change new-device authorization."
         fi
@@ -249,27 +365,23 @@ EOF
 harden_wifi() {
     log "[7/9] Hardening: WiFi stealth..."
 
-    local NM_CONF="/etc/NetworkManager/NetworkManager.conf"
+    local NM_DROPIN="/etc/NetworkManager/conf.d/99-sentry-wifi.conf"
 
-    if [[ -f "$NM_CONF" ]] && systemctl is-active --quiet NetworkManager 2>/dev/null; then
-        cp "$NM_CONF" "${NM_CONF}.sentry-backup" 2>/dev/null || true
-
-        if ! grep -q "wifi.scan-rand-mac-address" "$NM_CONF" 2>/dev/null; then
-            cat >> "$NM_CONF" << 'EOF'
-
+    if [[ -d /etc/NetworkManager ]] && systemctl is-active --quiet NetworkManager 2>/dev/null; then
+        mkdir -p /etc/NetworkManager/conf.d
+        cat > "$NM_DROPIN" << 'EOF'
 # Sentry: WiFi MAC randomization + stealth
 [device]
 wifi.scan-rand-mac-address=yes
-wifi.cloned-mac-address=random
 
 [connection]
-wifi.powersave=2
+wifi.cloned-mac-address=random
+wifi.powersave=3
 ipv6.method=disabled
 EOF
-        fi
 
-        timeout 15 systemctl restart NetworkManager 2>/dev/null || {
-            warn "  ⚠ NetworkManager restart timed out — skipping WiFi stealth"
+        timeout 15 systemctl reload-or-restart NetworkManager 2>/dev/null || {
+            warn "  ⚠ NetworkManager reload timed out — skipping WiFi stealth"
             return
         }
         mkdir -p /etc/NetworkManager/dispatcher.d
@@ -280,7 +392,7 @@ if [[ "$2" == up ]] && command -v iw >/dev/null; then
 fi
 DISPATCH
         chmod 0755 /etc/NetworkManager/dispatcher.d/99-sentry-wifi
-        log "Wi-Fi scan randomization, connection IPv6 policy and power-save hook configured."
+        log "Wi-Fi scan randomization, cloned random MAC, IPv6 disable, and power-save hook configured."
 
     else
         log "  ✓ WiFi: NetworkManager not running — skipping"
@@ -393,6 +505,9 @@ apply_all_hardening() {
         disable_broadcast_multicast
         harden_kernel
     fi
+    if [[ "${HARDEN_CVE_MODULES:-no}" == yes ]]; then
+        harden_cve_modules
+    fi
     case "$(bluetooth_policy)" in
         block) harden_bluetooth ;;
         private) bluetooth_keep_private ;;
@@ -402,6 +517,7 @@ apply_all_hardening() {
     if [[ "${HARDEN_DISCOVERY:-yes}" == yes ]]; then harden_discovery; fi
     if [[ "${HARDEN_HOSTAPD:-yes}" == yes ]]; then harden_hostapd; fi
     if [[ "${HARDEN_USB:-yes}" == yes ]]; then harden_usb; fi
+    if [[ "${HARDEN_NFC:-yes}" == yes ]]; then harden_nfc; fi
     if [[ "${HARDEN_FIREWALL:-yes}" == yes ]]; then firewall_enforce boot; fi
     if [[ "${HARDEN_WIFI:-yes}" == yes ]]; then harden_wifi; fi
     if [[ "${HARDEN_SCREEN:-yes}" == yes ]]; then harden_screen; fi

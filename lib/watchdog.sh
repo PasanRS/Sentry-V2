@@ -15,12 +15,17 @@ SUSPICIOUS_PATHS=(
 )
 
 HARDENED_SERVICES=(
-    "bluetooth" "avahi-daemon" "cups-browsed"
-    "smbd" "nmbd" "samba" "hostapd" "ipp-usb" "avahi-daemon.socket" "udisks2"
+    "bluetooth" "avahi-daemon" "avahi-daemon.socket"
+    "cups-browsed" "cups.service" "cups.socket"
+    "smbd" "nmbd" "samba" "wsdd" "wsdd2"
+    "nfs-server" "rpcbind.service" "rpcbind.socket"
+    "hostapd" "ipp-usb" "udisks2"
 )
 
 BLACKLISTED_MODULES=(
     "bluetooth" "btusb" "bnep" "rfcomm" "hidp" "usb_storage"
+    "nfc" "pn533" "nci"
+    "algif_aead" "esp4" "esp6" "espintcp" "rxrpc" "ip_vs" "nfsd"
 )
 
 # Throttling: max alerts per trigger type per minute
@@ -255,11 +260,12 @@ check_new_ports() {
 check_kernel_modules() {
     local mod
     for mod in "${BLACKLISTED_MODULES[@]}"; do
-        if [[ "$mod" == usb_storage ]]; then
-            [[ "${HARDEN_USB:-yes}" == yes ]] || continue
-        else
-            [[ "$(bluetooth_policy)" == block ]] || continue
-        fi
+        case "$mod" in
+            usb_storage) [[ "${HARDEN_USB:-yes}" == yes ]] || continue ;;
+            nfc|pn533|nci) [[ "${HARDEN_NFC:-yes}" == yes ]] || continue ;;
+            algif_aead|esp4|esp6|espintcp|rxrpc|ip_vs|nfsd) [[ "${HARDEN_CVE_MODULES:-no}" == yes ]] || continue ;;
+            *) [[ "$(bluetooth_policy)" == block ]] || continue ;;
+        esac
         if [[ -d "/sys/module/$mod" ]]; then
             throttled_alert "BLACKLISTED KERNEL MODULE" \
                 "Module '${mod}' loaded! Removing..."
@@ -338,7 +344,7 @@ check_usb_devices() {
 watchdog_core_checks() {
     if [[ "${WATCH_SERVICES:-yes}" == yes ]]; then check_hardened_services || true; fi
     if [[ "${WATCH_MODULES:-yes}" == yes ]]; then check_kernel_modules || true; fi
-    if [[ "$(bluetooth_policy)" == private ]]; then bluetooth_keep_private; fi
+    if [[ "$(bluetooth_policy)" == private ]]; then bluetooth_keep_private quiet; fi
     if [[ "${WATCH_APT:-yes}" == yes && -d /etc/apt ]]; then
         check_integrity apt || true
         check_package_transaction || true
@@ -367,6 +373,7 @@ watchdog_medium_checks() {
 
 watchdog_slow_checks() {
     if [[ "${WATCH_BINS:-yes}" == yes ]]; then check_protected_files watch || true; fi
+    if [[ "${WATCH_DNS:-yes}" == yes ]]; then dns_check_integrity || true; fi
     if [[ "${WATCH_OUTBOUND:-yes}" == yes ]]; then check_outbound_connections || true; fi
     if [[ "${WATCH_USB:-yes}" == yes ]]; then check_usb_devices || true; fi
 }

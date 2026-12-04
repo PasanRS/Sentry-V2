@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 290" width="1200" height="290" role="img" aria-label="Sentry V2 Watchdog &amp; Kernel CVE Terminal Demo">
+  <defs>
+    <linearGradient id="tBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050914"/>
+      <stop offset="100%" stop-color="#0B1221"/>
+    </linearGradient>
+  </defs>
+  <style>
+    @keyframes blink { 0%,49% { opacity: 1; } 50%,100% { opacity: 0; } }
+    .cur { animation: blink 1s step-end infinite; }
+  </style>
+
+  <rect width="1200" height="290" rx="14" fill="url(#tBg)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect width="1200" height="34" rx="14" fill="#0F172A"/>
+  <rect y="20" width="1200" height="14" fill="#0F172A"/>
+  <circle cx="22" cy="17" r="6" fill="#FF5F56"/>
+  <circle cx="42" cy="17" r="6" fill="#FFBD2E"/>
+  <circle cx="62" cy="17" r="6" fill="#27C93F"/>
+  <text x="600" y="21" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="12.5" font-weight="600">
+    root@sentry-host:~ — Sentry V2 Real-Time Watchdog &amp; CVE Audit
+  </text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.8">
+    <text x="24" y="64"><tspan fill="#22C55E">root@host</tspan><tspan fill="#94A3B8">:~# </tspan><tspan fill="#F8FAFC">sudo sentry status &amp;&amp; sudo sentry vuln-check</tspan></text>
+    <text x="24" y="92"><tspan fill="#00F5FF">[SENTRY] </tspan><tspan fill="#22C55E">sentry-firewall-restore: active (enabled)</tspan><tspan fill="#94A3B8">  |  </tspan><tspan fill="#22C55E">sentry-watchdog: active (5s / 10s / 30s)</tspan></text>
+    <text x="24" y="116"><tspan fill="#00F5FF">[SENTRY] </tspan><tspan fill="#22C55E">Firewall: Live nftables matches approved baseline (atomic auto-restore ON)</tspan></text>
+    <text x="24" y="140"><tspan fill="#00F5FF">[SENTRY] </tspan><tspan fill="#E2E8F0">Bluetooth: private (stealth — connected devices preserved, discoverable=false)</tspan></text>
+    <text x="24" y="164"><tspan fill="#00F5FF">[SENTRY] </tspan><tspan fill="#E2E8F0">Proximity: avahi, cups, cups-browsed, ipp-usb, samba, wsdd, nfsd, nfc — </tspan><tspan fill="#22C55E">MASKED ✓</tspan></text>
+    <text x="24" y="188"><tspan fill="#00F5FF">[SENTRY] </tspan><tspan fill="#E2E8F0">DNS: Cloudflare 1.1.1.2 / 1.1.1.1 (DoT)  |  Pre-install audit: /var/log/sentry-preinstall-network.log</tspan></text>
+    <text x="24" y="216"><tspan fill="#FF3355">[WATCHDOG ALERT] </tspan><tspan fill="#FDA4AF">Unauthorized nftables table detected → Evidence saved → Approved policy RESTORED &amp; VERIFIED</tspan></text>
+    <text x="24" y="242"><tspan fill="#F59E0B">[CVE AUDIT] </tspan><tspan fill="#E2E8F0">Dirty Pipe • Copy Fail • Dirty Frag • Fragnesia • NFS2ROOT • CVE-2026-139281 (IPv6 mitigated ✓)</tspan></text>
+    <text x="24" y="270"><tspan fill="#22C55E">root@host</tspan><tspan fill="#94A3B8">:~# </tspan><tspan fill="#00F5FF">sudo sentry tui </tspan><tspan fill="#00F5FF" class="cur">█</tspan></text>
+  </g>
+</svg>

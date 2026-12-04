@@ -1,11 +1,24 @@
-# CVE	family	Debian 12 verified fix	Debian 13 verified fix
-CVE-2026-31431	Copy Fail	6.1.170-1	6.12.85-1
-CVE-2026-43086	IPVS	6.1.187-1	6.12.85-1
-CVE-2026-43284	Dirty Frag	6.1.170-3	6.12.86-1
-CVE-2026-43500	Dirty Frag	6.1.170-3	6.12.86-1
-CVE-2026-43503	Fragnesia	6.1.174-1	6.12.90-1
-CVE-2026-45998	Related RxRPC fix	not-affected	6.12.86-1
-CVE-2026-46000	Related RxRPC fix	unknown	6.12.88-1
-CVE-2026-46300	Fragnesia	6.1.174-1	6.12.90-1
-CVE-2026-46333	ptrace	6.1.172-1	6.12.88-1
-CVE-2026-99272	SMB client	unknown	6.12.118-1
+# CVE	family	severity	upstream_fixed	debian12_fixed	debian13_fixed	mitigation
+CVE-2022-0847	Dirty Pipe	HIGH 7.8	5.16.11	not-affected	not-affected	kernel_patch
+CVE-2023-32233	nf_tables UAF	HIGH 7.8	6.3.2	6.1.27-1	not-affected	unpriv_userns
+CVE-2024-1086	nf_tables double-free	HIGH 7.8	6.7.3	6.1.76-1	not-affected	unpriv_userns
+CVE-2024-26581	nf_tables rbtree UAF	HIGH 7.8	6.7.5	6.1.82-1	not-affected	unpriv_userns
+CVE-2024-53104	USB UVC proximity OOB	HIGH 7.8	6.11.10	6.1.119-1	not-affected	usb_auth
+CVE-2025-21756	vsock UAF LPE	HIGH 7.8	6.12.16	6.1.129-1	6.12.16-1	kernel_patch
+CVE-2025-38001	HFSC net/sched LPE	HIGH 7.8	6.12.31	6.1.140-1	6.12.31-1	unpriv_userns
+CVE-2026-31431	Copy Fail (algif_aead)	HIGH 7.8	6.19.13	6.1.170-1	6.12.85-1	mod:algif_aead
+CVE-2026-43086	IPVS	HIGH 7.8	6.12.85	6.1.187-1	6.12.85-1	mod:ip_vs
+CVE-2026-43284	Dirty Frag (esp4/6)	HIGH 7.8	6.12.86	6.1.170-3	6.12.86-1	mod:esp4,esp6
+CVE-2026-43500	Dirty Frag (rxrpc)	HIGH 7.8	6.12.86	6.1.170-3	6.12.86-1	mod:rxrpc
+CVE-2026-43503	DirtyClone (skbuff)	HIGH 8.8	6.12.90	6.1.174-1	6.12.90-1	kernel_patch
+CVE-2026-45998	Related RxRPC fix	HIGH 7.8	6.12.86	not-affected	6.12.86-1	mod:rxrpc
+CVE-2026-46000	Related RxRPC fix	HIGH 7.8	6.12.88	unknown	6.12.88-1	mod:rxrpc
+CVE-2026-46300	Fragnesia (espintcp)	HIGH 7.8	6.12.90	6.1.174-1	6.12.90-1	mod:espintcp
+CVE-2026-46333	ptrace LPE	HIGH 7.8	6.12.88	6.1.172-1	6.12.88-1	yama_ptrace
+CVE-2026-99272	SMB client	HIGH 8.1	6.12.118	unknown	6.12.118-1	kernel_patch
+CVE-2026-99362	NFS2ROOT (nfsd RCE)	CRIT 9.8	6.12.117	unknown	6.12.117-1	mod:nfsd
+CVE-2026-98432	TCP stack RCE	CRIT 9.8	unknown	unknown	unknown	firewall_drop
+CVE-2026-139281	IPv6 conntrack bypass	CRIT 9.1	6.12.119	unknown	6.12.119-1	ipv6_disabled
+CVE-2026-143266	x_tables OOB	HIGH 7.8	unknown	unknown	unknown	nft_only
+CVE-2026-143313	BT hci_core RCU race	HIGH 7.8	unknown	unknown	unknown	bluetooth_block
+CVE-2026-143310	BT hci_sync LE UAF	HIGH 7.8	unknown	unknown	unknown	bluetooth_block

@@ -1,13 +1,17 @@
 [Unit]
-Description=Load Sentry's approved firewall policy
+Description=Load and verify Sentry's approved firewall policy before networking
+DefaultDependencies=no
+After=local-fs.target
 Wants=network-pre.target
-Before=network-pre.target
+Before=network-pre.target sentry-watchdog.service
 ConditionPathExists=/var/lib/sentry/firewall-approved.nft
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/env nft --file /var/lib/sentry/firewall-approved.nft
+ExecStart=/opt/sentry/sentry.sh firewall-boot
 RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

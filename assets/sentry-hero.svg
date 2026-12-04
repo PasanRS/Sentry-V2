@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="SENTRY V2 — Linux Hardening &amp; Real-Time Watchdog Suite">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#030712"/>
+      <stop offset="50%" stop-color="#071324"/>
+      <stop offset="100%" stop-color="#0B0614"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00F5FF"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FF3355"/>
+    </linearGradient>
+    <linearGradient id="scanGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00F5FF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#00F5FF" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#00F5FF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="shieldGlow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#00F5FF" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#FF3355" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#030712" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="neonGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#00F5FF" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <style>
+    @keyframes scanSweep { 0% { transform: translateY(-90px); } 100% { transform: translateY(380px); } }
+    @keyframes radarSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+    @keyframes dashFlow { 0% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -120; } }
+    .scan { animation: scanSweep 5.5s linear infinite; }
+    .radarL { transform-origin: 170px 170px; animation: radarSpin 22s linear infinite; }
+    .radarR { transform-origin: 1030px 170px; animation: radarSpin 18s linear infinite reverse; }
+    .pulse { animation: pulse 3s ease-in-out infinite; }
+    .flow { stroke-dasharray: 16 10; animation: dashFlow 3s linear infinite; }
+  </style>
+
+  <rect width="1200" height="340" rx="18" fill="url(#bgGrad)"/>
+  <rect width="1200" height="340" rx="18" fill="url(#grid)"/>
+  <rect width="1200" height="340" rx="18" fill="url(#shieldGlow)" class="pulse"/>
+  <rect x="0" y="0" width="1200" height="68" fill="url(#scanGrad)" class="scan"/>
+
+  <!-- Left Radar Ring + Shield Core -->
+  <g stroke="#00F5FF" fill="none" opacity="0.32">
+    <circle cx="170" cy="170" r="88" stroke-width="1.2"/>
+    <circle cx="170" cy="170" r="60" stroke-dasharray="6 6" stroke-width="1" stroke="#F59E0B"/>
+    <circle cx="170" cy="170" r="34" stroke-width="1"/>
+  </g>
+  <g class="radarL" stroke="#00F5FF" stroke-width="2" opacity="0.7">
+    <line x1="170" y1="170" x2="170" y2="84"/>
+  </g>
+  <path d="M 170 132 L 200 146 L 200 176 C 200 198 184 212 170 218 C 156 212 140 198 140 176 L 140 146 Z"
+        fill="#00F5FF" fill-opacity="0.12" stroke="#00F5FF" stroke-width="2.2" filter="url(#neonGlow)"/>
+
+  <!-- Right Radar Ring + Lock Core -->
+  <g stroke="#FF3355" fill="none" opacity="0.30">
+    <circle cx="1030" cy="170" r="88" stroke-width="1.2"/>
+    <circle cx="1030" cy="170" r="60" stroke-dasharray="6 6" stroke-width="1" stroke="#00F5FF"/>
+    <circle cx="1030" cy="170" r="34" stroke-width="1"/>
+  </g>
+  <g class="radarR" stroke="#FF3355" stroke-width="2" opacity="0.7">
+    <line x1="1030" y1="170" x2="1030" y2="84"/>
+  </g>
+  <rect x="1008" y="164" width="44" height="34" rx="6" fill="#FF3355" fill-opacity="0.15" stroke="#FF3355" stroke-width="2.2" filter="url(#neonGlow)"/>
+  <path d="M 1018 164 L 1018 150 C 1018 142 1042 142 1042 150 L 1042 164" fill="none" stroke="#F59E0B" stroke-width="2.4"/>
+
+  <!-- Corner HUD Brackets -->
+  <g stroke="#00F5FF" stroke-width="2.5" fill="none" opacity="0.85">
+    <path d="M 24 58 L 24 24 L 68 24"/>
+    <path d="M 1132 24 L 1176 24 L 1176 58"/>
+    <path d="M 24 282 L 24 316 L 68 316"/>
+    <path d="M 1132 316 L 1176 316 L 1176 282"/>
+  </g>
+  <line x1="90" y1="36" x2="1110" y2="36" stroke="url(#accentGrad)" stroke-width="1.6" opacity="0.6" class="flow"/>
+  <line x1="90" y1="304" x2="1110" y2="304" stroke="url(#accentGrad)" stroke-width="1.6" opacity="0.6" class="flow"/>
+
+  <!-- Top Pill -->
+  <rect x="340" y="54" width="520" height="30" rx="15" fill="#00F5FF" fill-opacity="0.10" stroke="#00F5FF" stroke-opacity="0.55" stroke-width="1"/>
+  <text x="600" y="74" text-anchor="middle" fill="#00F5FF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="2">
+    MULTI-DISTRO LINUX  •  ATOMIC NFTABLES  •  24/7 WATCHDOG
+  </text>
+
+  <!-- Main Title -->
+  <text x="600" y="156" text-anchor="middle" fill="#FFFFFF" filter="url(#neonGlow)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="64" font-weight="900" letter-spacing="8">
+    SENTRY V2
+  </text>
+
+  <!-- Subtitle -->
+  <text x="600" y="198" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17" font-weight="700" letter-spacing="2.2">
+    “WE DON'T JUST LOCK THE DOOR. WE WATCH THE LOCK.”
+  </text>
+
+  <!-- Capability Strip -->
+  <text x="600" y="238" text-anchor="middle" fill="#B8F5FF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="600" letter-spacing="1.4">
+    AUTO-RESTORE FIREWALL  •  PROXIMITY LOCKDOWN  •  CLOUDFLARE DoT  •  KERNEL CVE AUDIT
+  </text>
+
+  <!-- Footer -->
+  <text x="600" y="276" text-anchor="middle" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" letter-spacing="1.1">
+    APT • Pacman • DNF • Zypper • APK • XBPS  |  Guided Installer + Dual-Engine TUI  |  MIT License
+  </text>
+</svg>

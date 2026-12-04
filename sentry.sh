@@ -103,12 +103,12 @@ show_help() {
     echo -e "                   Runs all hardening functions without installing"
     echo -e "                   systemd services."
     echo ""
-    echo -e "    ${CYAN}watch${NC}          Start real-time watchdog (foreground)"
-    echo -e "                   Runs the monitoring daemon in the foreground."
-    echo -e "                   Use watch pause and watch resume [--approve] for firewall changes."
-    echo -e "    ${CYAN}tui${NC}            Open the optional Textual interface"
+    echo -e "    ${CYAN}watch${NC}          Real-time watchdog [pause | resume [--approve] | status]"
+    echo -e "    ${CYAN}bluetooth${NC}      Manage Bluetooth policy [status | private | block | enable]"
+    echo -e "    ${CYAN}service${NC}        Toggle hardened services [list | allow <unit> | block <unit>]"
+    echo -e "    ${CYAN}tui${NC}            Open the interactive dashboard (Textual or built-in curses)"
     echo -e "    ${CYAN}integrity${NC}      Check critical binaries and boot files against the saved baseline"
-    echo -e "    ${CYAN}vuln-check${NC}     Check the running kernel and local mitigations [--refresh]"
+    echo -e "    ${CYAN}vuln-check${NC}     Check the running kernel and local mitigations [--refresh] [--json]"
     echo ""
     echo -e "    ${CYAN}status${NC}         Show full protection status report"
     echo -e "                   Displays: services, firewall, kernel modules,"
@@ -180,19 +180,8 @@ install_completion() {
 # Sentry bash completion
 
 _sentry_commands() {
-    local commands=(
-        "install:Full install (hardening + watchdog + persistence)"
-        "harden:Apply hardening only (no persistence)"
-        "watch:Start real-time watchdog (foreground)"
-        "status:Show full protection status report"
-        "update:Re-apply hardening (after system updates)"
-        "remove:Uninstall Sentry with optional settings restoration"
-        "test:Test notification system"
-        "baseline:Recreate the security baseline"
-        "version:Show version information"
-        "help:Show help message"
-    )
-    COMPREPLY=($(compgen -W "${commands[*]}" -- "${COMP_WORDS[1]}"))
+    local commands="preflight install harden watch bluetooth service tui integrity vuln-check status update remove test baseline version help"
+    COMPREPLY=($(compgen -W "$commands" -- "${COMP_WORDS[1]}"))
 }
 
 _sentry_completions() {
@@ -371,7 +360,7 @@ sentry_status() {
 
     # Systemd services
     header "── Systemd Services ────────────────────────────────────────"
-    for svc in sentry-hardening sentry-watchdog sentry-iptables-restore; do
+    for svc in sentry-firewall-restore sentry-hardening sentry-integrity sentry-watchdog; do
         local status
         status=$(systemctl is-active "$svc" 2>/dev/null || echo "inactive")
         local enabled
@@ -385,11 +374,18 @@ sentry_status() {
     echo ""
 
     # Hardened services
-    header "── Hardened Services ───────────────────────────────────────"
+    header "── Proximity & Hardened Services ───────────────────────────"
     log "  Bluetooth policy: $(bluetooth_policy)"
-    for svc in bluetooth avahi-daemon cups-browsed smbd nmbd samba udisks2 hostapd; do
+    local bt_conn
+    bt_conn=$(bluetooth_connected_devices 2>/dev/null || true)
+    if [[ -n "$bt_conn" ]]; then
+        log "  Bluetooth connected: $(printf '%s' "$bt_conn" | paste -sd ', ' -)"
+    fi
+    for svc in bluetooth avahi-daemon cups-browsed cups ipp-usb smbd nmbd samba wsdd wsdd2 nfs-server rpcbind udisks2 hostapd; do
         [[ "$svc" != bluetooth || "$(bluetooth_policy)" == block ]] || continue
-        local status
+        local load status
+        load=$(systemctl show --property=LoadState --value "$svc" 2>/dev/null || echo not-found)
+        [[ "$load" != not-found ]] || continue
         status=$(systemctl is-active "$svc" 2>/dev/null || echo "inactive")
         if [[ "$status" == "inactive" || "$status" == "unknown" ]]; then
             log "  ${svc}: ${GREEN}inactive ✓${NC}"
@@ -397,6 +393,18 @@ sentry_status() {
             warn "  ${svc}: ${RED}ACTIVE ✗${NC}"
         fi
     done
+    echo ""
+
+    # DNS
+    header "── DNS Configuration ───────────────────────────────────────"
+    if [[ -f "$SENTRY_ORIGINAL/dns/owner" ]]; then
+        dns_describe_source "$SENTRY_ORIGINAL/dns"
+        local cur_dns
+        cur_dns=$(dns_show_effective "$SENTRY_ORIGINAL/dns" 2>/dev/null | awk 'NF' | LC_ALL=C sort -u | paste -sd ', ' -)
+        log "  Effective DNS: ${cur_dns:-none}"
+    elif [[ -r /etc/resolv.conf ]]; then
+        log "  Effective DNS: $(awk '$1 == "nameserver" {print $2}' /etc/resolv.conf | paste -sd ', ' -)"
+    fi
     echo ""
 
     header "── Firewall ────────────────────────────────────────────────"
@@ -508,7 +516,7 @@ sentry_remove() {
         fi
         log "Pre-install backup retained at $archived/pre-install"
     fi
-    rm -f -- "$SENTRY_FIREWALL_PAUSED" "$SENTRY_STATE/dns-decision" "$SENTRY_STATE/dns-changed" "$SENTRY_STATE/restore-network-pending" \
+    rm -f -- "$SENTRY_FIREWALL_PAUSED" "$SENTRY_STATE/dns-decision" "$SENTRY_STATE/dns-changed" "$SENTRY_STATE/dns-approved" "$SENTRY_STATE/restore-network-pending" \
         "$SENTRY_STATE/restore-grub-pending"
     for path in dependencies network bluetooth firewall integrity rollback hardening watchdog notify; do
         rm -f -- "$SENTRY_LIB/$path.sh"
@@ -559,9 +567,19 @@ case "${1:-}" in
             "") watchdog_loop ;;
             pause) firewall_pause ;;
             resume) firewall_resume "${3:-}" ;;
-            *) err "Usage: sentry watch [pause | resume [--approve]]"; exit 2 ;;
+            status)
+                if [[ -f "$SENTRY_FIREWALL_PAUSED" ]]; then
+                    warn "Firewall enforcement: PAUSED (other watchdog checks remain active)"
+                else
+                    log "Firewall enforcement: ACTIVE (auto-flushing unauthorized changes every ${WATCHDOG_INTERVAL}s)"
+                fi
+                ;;
+            *) err "Usage: sentry watch [pause | resume [--approve] | status]"; exit 2 ;;
         esac
         ;;
+    firewall-boot) check_root; firewall_enforce boot ;;
+    bluetooth)  check_root; bluetooth_set_policy "${2:-status}" ;;
+    service)    check_root; sentry_service_toggle "${2:-list}" "${3:-}" ;;
     status)     sentry_status ;;
     preflight)  sentry_report_host; sentry_missing_dependencies ;;
     integrity)  check_root; check_protected_files "${2:-manual}" ;;
