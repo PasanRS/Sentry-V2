@@ -94,6 +94,7 @@ show_help() {
     echo ""
     echo -e "  ${BOLD}COMMANDS:${NC}"
     echo ""
+    echo -e "    ${CYAN}preflight${NC}      Detect the OS and report missing dependencies"
     echo -e "    ${CYAN}install${NC}        Full install: hardening + watchdog + persistence"
     echo -e "                   Applies all hardening rules, starts watchdog daemon,"
     echo -e "                   and enables systemd services."
@@ -165,7 +166,7 @@ show_version() {
     echo -e "${DIM}Linux Hardening & Real-Time Monitoring Suite${NC}"
     echo -e "Authors: 🔥 Ash 🜂  +  🎯 Pasan Senanayake"
     echo -e "License: MIT"
-    echo -e "Preview for systemd hosts with APT or Pacman dependency installation"
+    echo -e "Linux host protection for a running systemd system manager"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -229,13 +230,25 @@ check_root() {
     fi
 }
 
-detect_distro() {
-    if [[ -f /etc/os-release ]]; then
-        source /etc/os-release
-        echo "${ID}"
-    else
-        echo "unknown"
+sentry_prepare_host() {
+    sentry_require_platform || return 1
+    maintenance_lock || return 1
+    capture_original_state || return 1
+
+    # An empty resolver can prevent any dependency download. Bootstrap it
+    # only when required, with the same pre-install backup and validation.
+    local missing nameservers
+    missing=$(sentry_missing_dependencies) || return 1
+    if [[ -n "$missing" && "${HARDEN_DNS:-yes}" == yes ]]; then
+        nameservers=$(dns_show_effective "$SENTRY_ORIGINAL/dns" | awk 'NF') || return 1
+        if [[ -z "$nameservers" ]]; then dns_configure_initial || return 1; fi
     fi
+
+    sentry_install_dependencies || return 1
+    ensure_network_access || return 1
+    dns_configure_initial || return 1
+    firewall_install || return 1
+    dns_flush_cache
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -255,17 +268,10 @@ sentry_install() {
     header "║          Installer                                           ║"
     header "╚══════════════════════════════════════════════════════════════╝"
     echo ""
-    log "Detected distro: $(detect_distro)"
     log "Installing to: ${SENTRY_DIR}"
     echo ""
 
-    maintenance_lock
-    capture_original_state
-    ensure_network_access
-    dns_configure_initial
-    sentry_install_dependencies
-    firewall_install
-    dns_flush_cache
+    sentry_prepare_host
 
     # Create directory structure
     mkdir -p "$SENTRY_DIR" "${SENTRY_LIB}" "${SENTRY_DIR}/config"
@@ -360,7 +366,7 @@ sentry_status() {
     echo ""
 
     log "Version: ${SENTRY_VERSION}"
-    log "Distro:  $(detect_distro)"
+    log "Distro:  $(sentry_os_identity)"
     echo ""
 
     # Systemd services
@@ -544,13 +550,7 @@ case "${1:-}" in
     install)    sentry_install ;;
     harden)
         check_root
-        maintenance_lock
-        capture_original_state
-        ensure_network_access
-        dns_configure_initial
-        sentry_install_dependencies
-        firewall_install
-        dns_flush_cache
+        sentry_prepare_host
         apply_all_hardening
         ;;
     watch)
@@ -563,6 +563,7 @@ case "${1:-}" in
         esac
         ;;
     status)     sentry_status ;;
+    preflight)  sentry_report_host; sentry_missing_dependencies ;;
     integrity)  check_root; check_protected_files "${2:-manual}" ;;
     vuln-check) shift; python3 "${SCRIPT_DIR}/lib/kernel-audit.py" "$@" ;;
     tui)        check_root; python3 "${SCRIPT_DIR}/lib/tui.py" ;;

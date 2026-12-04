@@ -1,119 +1,139 @@
 # Sentry V2
 
-Linux host hardening, firewall enforcement and integrity monitoring from Ash
-and Pasan Senanayake. Sentry uses systemd and can install open-source
-dependencies on APT and Pacman hosts. Other systemd hosts can preinstall the
-required commands. Test the full profile on a disposable machine with a local
-console before deploying it on a system you depend on.
+Sentry hardens a Linux host, enforces its approved firewall, and monitors
+changes to services, kernel modules, executables, and boot files. It runs
+as a systemd service and offers a Bash CLI and an optional terminal UI.
 
 ## Install
 
 ```bash
 git clone https://github.com/PasanRS/Sentry-V2.git
 cd Sentry-V2
-bash ./sentry.sh --help
+bash ./sentry.sh preflight
 sudo bash ./sentry.sh install
 ```
 
-The installer inspects the OS, present tools and services, resolver ownership,
-and live firewall. It saves original settings in the root-only
-`/var/lib/sentry/.pre-install` directory. It previews the missing packages
-before installing them through the host package manager. Optional UFW tooling
-can be enabled with `INSTALL_UFW_TOOL`. Sentry uses nftables as the firewall
-authority. Migrate active legacy xtables rules before installing; a ruleset
-that cannot be imported by nftables must be migrated before it can be kept.
+`preflight` reports the host OS, kernel, package manager, and missing tools
+without applying hardening. The installer checks for a running systemd
+manager, then saves the original settings in the root-only
+`/var/lib/sentry/.pre-install` directory. It reads the live firewall for
+that backup before changing any rules.
 
-If upstream nameservers are present, Sentry shows them and defaults to keeping
-them. If they are missing, it uses the malware-filtering public resolver and
-unfiltered fallback from `config/public-resolvers`. Resolver addresses live
-in installer data and host-local network configuration. NetworkManager is
-changed through the active connection profile, and systemd-resolved through
-its configuration. Other resolver owners are preserved when Sentry cannot
-verify how they should be managed. The installer checks a public DNS lookup
-and rolls back the DNS change on failure.
+Sentry installs missing dependencies through **APT, Pacman, DNF/Yum, or
+Zypper** when the host uses one of those managers. Linux hosts using another
+package manager can proceed with the required tools already installed. If
+downloads need DNS and no nameservers are configured, Sentry brings up the
+DNS fallback first. Firewall setup starts after the required commands are
+available and verified. Enable `INSTALL_UFW_TOOL` if you also want the UFW
+utility installed. Sentry's firewall backend is nftables.
 
-Select individual features in `config/sentry.conf` before a first install.
-An existing supported install keeps `/opt/sentry/sentry.conf` and the original
-pre-install backup. Discovery services are stopped, disabled and masked.
-Bluetooth defaults to private mode. It keeps existing connections and turns
-off BlueZ adapter discoverability. Use `BLUETOOTH_POLICY="block"` for complete
-lockdown or `HARDEN_BLUETOOTH="no"` to leave Bluetooth policy alone.
-Adapter discoverability and application-controlled Bluetooth LE advertisements
-are separate. To re-enable an individual blocked service, list it in host-local
-`ALLOWED_SERVICES`, restart the watchdog, and unmask and enable that service.
-User-managed USB and Bluetooth setups should be verified after applying hardening.
+Set your policy in [config/sentry.conf](config/sentry.conf) before a first
+install. Later runs retain `/opt/sentry/sentry.conf` and the original
+backup. For a first deployment, use a disposable machine with console
+access so you can test your firewall, network, and device policy.
 
-## Firewall
+## Firewall enforcement
 
-The first install prompts when existing rules are present. Choose to carry
-those rules forward, including any forwarding and NAT, or start with Sentry's
-default deny-inbound and deny-forward profile. Sentry applies its discovery
-blocks and loads the result as an atomic replacement. Its boot unit and
-watchdog use the root-owned approved ruleset. Other known firewall boot
-managers are disabled when Sentry takes ownership.
+If the machine already has nftables rules, the installer shows them and
+asks whether to keep them. **Yes** carries forward the existing configuration,
+including forwarding and NAT, and adds Sentry's discovery restrictions.
+**No** starts with Sentry's default deny-inbound and deny-forward policy,
+plus any TCP ports in `ALLOWED_PORTS`. The flush and load run in one
+nftables transaction. Migrate active legacy xtables rules or nftables rules
+that fail the import check before proceeding.
 
-While active, the root watchdog records unexpected changes, restores and
-verifies the approved ruleset, and raises an alert. For authorized changes:
+The root watchdog checks the live rules against the approved ruleset,
+records unexpected changes, restores the approved rules automatically, and
+verifies the result. It logs the event and attempts a pop-up in the active
+local desktop session. The firewall boot service uses the same approved ruleset.
+
+For intentional firewall edits:
 
 ```bash
 sudo sentry watch pause
-# Apply and inspect the intended firewall edits.
+# Apply and inspect your firewall changes.
 sudo sentry watch resume --approve
 ```
 
-Use `sudo sentry watch resume` to discard edits and restore the old approved
-rules. The pause affects firewall enforcement only and ends at reboot. During
-enforcement, changes made by another tool are treated as drift. Desktop alerts
-target active local Wayland or X11 sessions and also go to the journal and
-Sentry's alert log.
+Run `sudo sentry watch resume` without `--approve` to reload the previous
+approved rules. Other watchdog checks continue during a firewall pause.
+The pause ends at reboot. Tools such as Docker or VPN clients that rewrite
+the live firewall can trigger enforcement.
 
-## Integrity and kernel advisories
+## DNS, proximity, and screen locking
 
-The watchdog uses separate workers with default intervals of 5 seconds for
-firewall and core checks, 10 seconds for process and listener checks, and
-30 seconds for critical binaries, outbound connections and USB devices.
-`sudo sentry integrity` checks critical executables and boot artifacts. Sentry
-checks boot files at watchdog startup and performs a final integrity check on
-orderly shutdown or reboot before relevant filesystems are unmounted. It
-writes evidence under `/var/lib/sentry/` and logs the result. Review package
-and boot updates before running `sudo sentry baseline` to approve file changes.
-This approval is separate from the approved firewall ruleset.
+- **DNS.** When existing nameservers are present, Sentry shows them and
+  defaults to keeping them. If no upstream servers are configured, it uses
+  the public resolver defaults in [config/public-resolvers](config/public-resolvers).
+  Changes go through the selected NetworkManager profile, systemd-resolved,
+  or an unmanaged resolver file as applicable. Sentry checks a DNS lookup
+  and restores the previous configuration if the lookup fails.
+- **Proximity.** The default policy stops, disables, and masks network and
+  printer discovery services such as Avahi, `cups-browsed`, and `ipp-usb`.
+  USB storage and automount restrictions remain part of the USB profile.
+  To re-enable a blocked service, add it to `ALLOWED_SERVICES` in the
+  installed config, restart the watchdog, then unmask and enable the unit.
+- **Bluetooth.** Private mode turns off BlueZ adapter discoverability and
+  preserves existing connections. Application-controlled Bluetooth LE
+  advertising follows separate rules. Use `BLUETOOTH_POLICY="block"` for
+  full lockdown or `HARDEN_BLUETOOTH="no"` to leave Bluetooth policy alone.
+- **Screen locking.** On supported desktops, Sentry sets KDE system defaults
+  for a five-minute inactivity timeout and lock on resume, and uses dconf
+  to apply the GNOME inactivity lock policy.
 
-`sentry vuln-check` identifies the running kernel package, prints bundled
-advisory checks and reports local mitigation evidence. `sentry vuln-check
---refresh` queries the public advisory feed for the identified package version
-using OSV data for Debian or Ubuntu and the Arch security tracker for Arch.
-Feed coverage and kernel package identification determine the results. A
-blacklisted module is reported independently of the package fix status.
+## Watchdog and kernel integrity
 
-Set `INSTALL_TUI="yes"` to provision Rich and Textual 2.1 or newer where the
-native package repositories provide them. `sudo sentry tui` uses the same
-Bash commands and confirmation prompts as the CLI.
+| Default interval | Checks |
+| --- | --- |
+| 5 seconds | Firewall, hardened services, blocked modules, APT activity where present, and systemd files |
+| 10 seconds | Suspicious process locations and new TCP or UDP listeners |
+| 30 seconds | Critical executables, new outbound connections, and USB devices |
 
-## Update and remove
+`sudo sentry integrity` compares critical executables and boot files against
+the approved integrity baseline. Sentry checks boot files on watchdog startup
+and again during orderly reboot or shutdown, while the filesystems are still
+available. Evidence is saved under `/var/lib/sentry/` for review after boot.
+Review authorized changes before running `sudo sentry baseline`. That command
+approves integrity changes separately from firewall policy.
 
-`sudo sentry update` reapplies policy without approving new firewall or file
-integrity state. `sudo sentry remove` offers three choices:
+`sentry vuln-check` identifies the running kernel package, checks the bundled
+advisories, and reports local mitigation evidence. Add `--refresh` to query
+OSV for Debian or Ubuntu packages or the Arch security tracker for Arch
+packages. The result depends on identifying the booted package and finding
+matching advisory data.
 
-1. **Restore original settings.** Replay the saved pre-install settings,
-   including the firewall and DNS that Sentry changed. A reboot can be needed
-   for changes to the kernel command line. Use a local console.
-2. **Keep hardened settings.** Remove Sentry monitoring and actions, and leave
-   hardened settings and the standalone boot firewall loader in place.
-3. **Cancel.** The default.
+## Operate, update, and remove
 
-Sentry archives the original snapshot and preserves integrity evidence, logs,
-and a record of installed dependencies. Newly installed general-purpose
-tools stay available. An older installation without a genuine original
-snapshot cannot use automatic restoration.
+| Command | Purpose |
+| --- | --- |
+| `sudo sentry status` | Show running services, firewall status, and recent alerts |
+| `sudo sentry tui` | Open the optional Textual interface |
+| `sudo sentry update` | Reapply policy and preserve the original backup and approved baselines |
+| `sudo sentry remove` | Restore the original settings, keep the hardened settings, or cancel |
 
-## Firewall regression test
+To provision the TUI, set `INSTALL_TUI="yes"` where the native repositories
+provide Rich and Textual 2.1 or newer. The TUI uses the same CLI actions and
+confirmation prompts.
 
-Run `sudo tests/firewall-namespace.sh` on a development host with nftables and
-network namespace support. The test verifies both first-install choices,
-automatic recovery, authorized changes, and restoration of original rules
-inside its own network namespace.
+**Restore original settings** replays the pre-install backup, including the
+firewall and any DNS settings Sentry changed. Use a local console because
+the restore can interrupt the network. A reboot can be needed to revert
+boot-time changes. **Keep hardened settings** removes Sentry's watchdog and
+commands and retains the hardened policy and its standalone firewall boot
+loader. Removal archives the backup and preserves logs and integrity
+evidence. General-purpose packages installed for Sentry stay available.
+Older installations without an original backup can use the keep-settings
+path, but Sentry cannot reconstruct their old settings.
+
+## Verification
+
+Run `bash tests/preflight.sh` for OS detection and installer ordering.
+Run `sudo tests/firewall-namespace.sh` for the firewall test in a separate
+network namespace. The Debian VM smoke test covered install, update,
+automatic firewall recovery, pause and approval, a real reboot with a
+shutdown integrity alert, and both removal choices. Other native package
+manager paths have not had the same VM coverage.
 
 ## License
 
-MIT. Authored by Ash and Pasan Senanayake.
+[MIT](LICENSE). Authored by Ash and Pasan Senanayake.
