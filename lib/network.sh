@@ -236,7 +236,12 @@ dns_configure_initial() {
         fi
         case "$choice" in
             harden|replace|h|H|r|R) ;;
-            *) printf 'keep\n' > "$SENTRY_STATE/dns-decision"; log "Preserving user-acknowledged DNS/VPN settings (audit saved to /var/log/sentry-preinstall-network.log)."; return 0 ;;
+            *)
+                dns_flush_cache
+                printf 'keep\n' > "$SENTRY_STATE/dns-decision"
+                log "Flushed DNS cache and preserved user-acknowledged DNS/VPN settings (audit saved to /var/log/sentry-preinstall-network.log)."
+                return 0
+                ;;
         esac
     else
         log "No nameservers configured — applying Cloudflare secure DNS defaults ($primary, $fallback)."

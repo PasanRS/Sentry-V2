@@ -15,7 +15,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 ReadOnlyPaths=-/var/lib/sentry/.pre-install -/var/lib/sentry/firewall-approved.nft
-ReadWritePaths=/opt/sentry/.baseline /var/log /var/lib/sentry
+ReadWritePaths=/opt/sentry/.baseline /var/log /var/lib/sentry /run/sentry
 PrivateTmp=yes
 
 [Install]

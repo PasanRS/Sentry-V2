@@ -155,13 +155,18 @@ sudo bash ./install.sh
 <details>
 <summary><b>Click to expand — How Anti-Tamper Enforcement & Intentional Edits Work</b></summary>
 
-Sentry does **not** just alert when a rogue script or package modifies your firewall:
-- Every **5 seconds**, `firewall_enforce` snapshots live `nftables` rules and inspects legacy `iptables`/`ip6tables`.
-- If unauthorized drift is detected:
-  1. The rogue ruleset is saved to `/var/lib/sentry/firewall-change.*.nft` for forensics.
-  2. The approved baseline (`/var/lib/sentry/firewall-approved.nft`) is atomically reloaded (`flush ruleset` + load in one transaction) and verified with `cmp`.
-  3. Any rogue legacy `xtables` rules are flushed and verified.
-  4. A screaming alert fires across terminal, `wall`, desktop notification, systemd journal, and `/var/log/sentry-alerts.log`.
+Sentry does **not** wait for a reboot or user approval when something tampers with your firewall.
+- **Flush-First Setup:** During installation, Sentry snapshots existing complex rules (NAT, port forwarding, VPN hooks) first. Whether you choose **Yes** (keep existing rules + add Sentry discovery blocks) or **No** (pure deny-inbound/deny-forward baseline), Sentry **always flushes the live ruleset first** and reloads atomically in a single `nftables` transaction for process-tree clarity and security.
+- **Immediate Zero-Approval Auto-Restore (5-Second Heartbeat):** Running with root privileges, the watchdog compares live `nftables` + legacy `iptables`/`ip6tables` every **5 seconds**. Any unauthorized change is immediately:
+  1. Snapshotted to `/var/lib/sentry/firewall-change.*.nft` for forensics,
+  2. **Flushed & restored atomically** to `/var/lib/sentry/firewall-approved.nft` and verified with `cmp`,
+  3. Announced via **desktop popup notification**, terminal, `wall`, systemd journal, and `/var/log/sentry-alerts.log`.
+
+| Heartbeat Cadence | Real-Time Watchdog Checks |
+|---|---|
+| **Every 5 seconds** | Firewall (auto-flush & atomic restore), hardened services, blocked kernel modules, multi-distro package-manager activity, and systemd service-file changes |
+| **Every 10 seconds** | Suspicious processes (`/tmp`, `/dev/shm`, `/var/tmp`) and new TCP/UDP listening ports |
+| **Every 30 seconds** | Critical binary integrity, DNS drift, new outbound connections, and newly inserted USB devices |
 
 **Making Intentional Firewall Changes (including with `nft` or `ufw`):**
 ```bash

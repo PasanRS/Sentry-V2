@@ -345,8 +345,10 @@ watchdog_core_checks() {
     if [[ "${WATCH_SERVICES:-yes}" == yes ]]; then check_hardened_services || true; fi
     if [[ "${WATCH_MODULES:-yes}" == yes ]]; then check_kernel_modules || true; fi
     if [[ "$(bluetooth_policy)" == private ]]; then bluetooth_keep_private quiet; fi
-    if [[ "${WATCH_APT:-yes}" == yes && -d /etc/apt ]]; then
-        check_integrity apt || true
+    if [[ "${WATCH_APT:-yes}" == yes ]]; then
+        if [[ -d /etc/apt ]]; then
+            check_integrity apt || true
+        fi
         check_package_transaction || true
     fi
     if [[ "${WATCH_SYSTEMD:-yes}" == yes ]]; then check_integrity systemd || true; fi
@@ -354,14 +356,14 @@ watchdog_core_checks() {
 
 check_package_transaction() {
     local processes previous=""
-    processes=$(pgrep -x 'apt|apt-get|dpkg|unattended-upgr' || true)
-    if [[ -f "$SENTRY_BASELINE/apt_active_pids" ]]; then
-        previous=$(<"$SENTRY_BASELINE/apt_active_pids")
+    processes=$(pgrep -x 'apt|apt-get|dpkg|unattended-upgr|pacman|dnf|dnf5|yum|zypper|apk|xbps-install' || true)
+    if [[ -f "$SENTRY_BASELINE/pkg_active_pids" ]]; then
+        previous=$(<"$SENTRY_BASELINE/pkg_active_pids")
     fi
     if [[ "$processes" != "$previous" ]]; then
-        printf '%s\n' "$processes" > "$SENTRY_BASELINE/apt_active_pids"
+        printf '%s\n' "$processes" > "$SENTRY_BASELINE/pkg_active_pids"
         if [[ -n "$processes" ]]; then
-            notify_info "APT or dpkg package activity detected."
+            notify_info "Package manager activity detected (PIDs: $(printf '%s' "$processes" | paste -sd ',' -))."
         fi
     fi
 }
