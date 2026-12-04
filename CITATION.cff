@@ -3,6 +3,7 @@ message: "If you use Sentry V2 in your security engineering, infrastructure, or 
 type: software
 title: "Sentry V2: Multi-Distro Linux Hardening and 24/7 Atomic Watchdog Suite"
 version: "2.0.3"
+doi: "10.5281/zenodo.24814337"
 date-released: "2026-12-04"
 license: MIT
 repository-code: "https://github.com/PasanRS/Sentry-V2"

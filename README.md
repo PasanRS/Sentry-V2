@@ -8,6 +8,7 @@
   <a href="#-atomic-firewall-enforcement--watchdog"><img src="https://img.shields.io/badge/Firewall-Atomic_nftables_%2B_5s_Watchdog-FF3355?style=for-the-badge&logo=shield&logoColor=white" alt="Atomic nftables Watchdog"/></a>
   <a href="#-kernel-cve-scanner-classic--2026"><img src="https://img.shields.io/badge/CVE_Audit-Classic_%2B_2026_Kernel_CVEs-F59E0B?style=for-the-badge&logo=securityscorecard&logoColor=030712" alt="Kernel CVE Audit"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge" alt="MIT License"/></a>
+  <a href="https://doi.org/10.5281/zenodo.24814337"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24814337-F59E0B?style=for-the-badge&logo=zenodo&logoColor=030712" alt="Zenodo DOI 10.5281/zenodo.24814337"/></a>
 </p>
 
 <h3>
