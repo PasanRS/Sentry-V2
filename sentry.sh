@@ -253,7 +253,7 @@ sentry_install() {
 
     echo ""
     header "╔══════════════════════════════════════════════════════════════╗"
-    header "║          SENTRY HARDENING SUITE v${SENTRY_VERSION}                    ║"
+    header "║          SENTRY HARDENING SUITE v${SENTRY_VERSION}                       ║"
     header "║          Installer                                           ║"
     header "╚══════════════════════════════════════════════════════════════╝"
     echo ""

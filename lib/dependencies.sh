@@ -185,7 +185,7 @@ sentry_dependency_set() {
     if [[ "${HARDEN_FIREWALL:-yes}" == yes ]]; then printf 'nft\n'; fi
     if [[ "${HARDEN_USB:-yes}" == yes || "${WATCH_USB:-yes}" == yes ]]; then printf 'lsusb\n'; fi
     if [[ "${HARDEN_BLUETOOTH:-yes}" == yes ]]; then printf 'rfkill\n'; fi
-    if [[ "${HARDEN_BLUETOOTH:-yes}" == yes && -d /sys/class/bluetooth ]]; then
+    if [[ "${HARDEN_BLUETOOTH:-yes}" == yes && "${BLUETOOTH_POLICY:-private}" == private && -d /sys/class/bluetooth ]]; then
         printf 'bluetoothctl\n'
     fi
     if [[ "${HARDEN_WIFI:-yes}" == yes ]]; then printf 'iw\n'; fi

@@ -35,6 +35,17 @@ echo -e "${DIM}  \"We don't just lock the door. We watch the lock.\"${NC}\n"
 # 1. Host Detection Summary
 echo -e "${CYAN}${BOLD}[1/6] Host Preflight${NC}"
 sentry_report_host
+if [[ "$(uname -s)" != Linux ]]; then
+    echo -e "  ${RED}[SENTRY] Sentry requires a Linux kernel.${NC}"
+    exit 1
+fi
+if ! command -v systemctl >/dev/null 2>&1 ||
+   ! systemctl show --property=Version --value >/dev/null 2>&1; then
+    echo -e "  ${RED}[SENTRY] No active systemd system manager detected (e.g., container, chroot, or non-systemd init).${NC}"
+    echo -e "  ${YELLOW}Sentry's boot hardening, firewall restore, and 5s watchdog require a running systemd Linux host or VM.${NC}"
+    echo -e "  ${DIM}Tip: To test preflight/firewall logic in a non-systemd container, run: bash tests/preflight.sh && sudo bash tests/firewall-namespace.sh${NC}"
+    exit 1
+fi
 MISSING_NOW=$(sentry_missing_dependencies 2>/dev/null || true)
 if [[ -n "$MISSING_NOW" ]]; then
     echo -e "  ${YELLOW}Missing required tools:${NC} ${MISSING_NOW//$'\n'/, } (will install via native package manager)"
@@ -166,7 +177,8 @@ echo "  Bluetooth policy:   ${SET_BT_POLICY} (harden=${SET_HARDEN_BT})"
 echo "  Proximity lockdown: discovery=${SET_DISCOVERY}, nfc=${SET_NFC}, usb=yes"
 echo "  CVE mod blacklist:  ${SET_CVE_MODS}"
 # Read configured resolver defaults from config/public-resolvers (no hardcoded IPs in code)
-RESOLVER_DISPLAY=$(paste -sd ' / ' "${SCRIPT_DIR}/config/public-resolvers" 2>/dev/null || echo "configured public resolvers")
+RESOLVER_DISPLAY=$(awk 'NF' "${SCRIPT_DIR}/config/public-resolvers" 2>/dev/null | paste -sd ',' - | sed 's/,/ \/ /g')
+RESOLVER_DISPLAY="${RESOLVER_DISPLAY:-configured public resolvers}"
 echo "  DNS policy:         Warn on existing nameservers/VPN; default Cloudflare (${RESOLVER_DISPLAY}) + DoT"
 echo "  Firewall watchdog:  nftables atomic baseline (auto-flush unauthorized rules every 5s)"
 echo "  Optional tools:     ufw=${SET_UFW}, usbguard=${SET_USBGUARD}, textual-tui=${SET_TUI}"
