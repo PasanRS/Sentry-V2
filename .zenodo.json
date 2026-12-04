@@ -1,0 +1,24 @@
+{
+  "title": "Sentry V2: Multi-Distro Linux Hardening and 24/7 Atomic Watchdog Suite",
+  "upload_type": "software",
+  "description": "A multi-distro Linux host hardening and 24/7 real-time watchdog suite supporting APT, Pacman, DNF/Yum, Zypper, APK, and XBPS. Features atomic nftables firewall enforcement with 5-second zero-approval auto-restore, pre-install VPN/DNS audit logging with Cloudflare 1.1.1.2/1.1.1.1 DNS-over-TLS, proximity and discovery lockdown (Avahi, CUPS, ipp-usb, Samba, wsdd, NFS/rpcbind, NFC), connected-device-preserving Bluetooth stealth, a 23-CVE classic + 2026 Linux kernel scanner separating vendor patch status from local mitigation evidence, boot and binary integrity auditing, a dual-engine TUI, and SHA-256 verified rollback.",
+  "creators": [
+    {
+      "name": "Senanayake, Pasan Rathsara",
+      "orcid": "0009-0005-0722-9814"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "Linux Security",
+    "Cybersecurity",
+    "Linux Hardening",
+    "nftables",
+    "Firewall Watchdog",
+    "Blue Team",
+    "Kernel CVE Scanner",
+    "DNS-over-TLS",
+    "Proximity Hardening",
+    "Systemd"
+  ]
+}

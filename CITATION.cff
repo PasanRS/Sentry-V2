@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use Sentry V2 in your security engineering, infrastructure, or research, please cite it using these metadata."
+type: software
+title: "Sentry V2: Multi-Distro Linux Hardening and 24/7 Atomic Watchdog Suite"
+version: "2.0.3"
+date-released: "2026-12-04"
+license: MIT
+repository-code: "https://github.com/PasanRS/Sentry-V2"
+url: "https://github.com/PasanRS/Sentry-V2"
+abstract: >-
+  Sentry V2 is a multi-distro Linux host hardening and real-time 24/7 security
+  monitoring suite featuring atomic nftables firewall enforcement with 5-second
+  auto-restore, pre-install VPN and DNS auditing with Cloudflare DNS-over-TLS,
+  proximity and Bluetooth stealth lockdown, a classic-through-2026 Linux kernel
+  CVE scanner separating vendor patch status from local mitigations, boot and
+  binary SHA-256 integrity auditing, a dual-engine TUI, and verified rollback.
+keywords:
+  - linux-security
+  - cybersecurity
+  - linux-hardening
+  - nftables
+  - firewall-watchdog
+  - blue-team
+  - cve-scanner
+  - dns-over-tls
+  - proximity-security
+  - systemd
+authors:
+  - family-names: Senanayake
+    given-names: Pasan Rathsara
+    orcid: "https://orcid.org/0009-0005-0722-9814"
